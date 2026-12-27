@@ -1,9 +1,10 @@
 import {typeName,normalizeQuestion,structureProblems,mathProblems,sameAnswer,flatten,shortage} from './model.js';
 import {generateParts,solveParts,reviewParts,splitParts,zhuyinParts,schemas,hasMaterial} from './prompts.js';
 import {tokens,setReading,plain,canonical} from './zhuyin.js';import {splitMath} from './math.js';
+import {spokenLines,clipKey,suspicious,trim,splitSilence,NUMBERS,NUMBER_KEY} from './listen.js';
 const BATCH=8;
 const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
-const label=q=>q.type==='vertical'?`${q.figure?.a} ${q.figure?.op} ${q.figure?.b}`:plain(q.stem).slice(0,80);
+const label=q=>q.type==='vertical'?`${q.figure?.a} ${q.figure?.op} ${q.figure?.b}`:q.type==='listen'?q.script.map(l=>l.text).join(' ').slice(0,100):plain(q.stem).slice(0,80);
 const stems=qs=>flatten(qs).map(x=>label(x.q)).filter(Boolean);
 const sortByRows=(qs,rows)=>{const o=rows.map(r=>r.type),at=q=>{const i=o.indexOf(q.type);return i<0?99:i};return[...qs].sort((a,b)=>at(a)-at(b))};
 
@@ -12,7 +13,7 @@ function build(raw,row){
   if(row.type==='group'){q.sub=q.sub.slice(0,row.subCount);q.sub.forEach(s=>{s.points=+row.points})}
   return q;
 }
-const usable=(q,row)=>row.type==='vertical'?!!q.figure:row.type==='group'?q.sub.length===+row.subCount&&!!q.passage:!!q.stem;
+const usable=(q,row)=>row.type==='vertical'?!!q.figure:row.type==='group'?q.sub.length===+row.subCount&&!!q.passage:row.type==='listen'?!!q.script.length:!!q.stem;
 
 // 直式題以算式判斷重複
 const fresh=qs=>{const seen=new Set(qs.filter(q=>q.type==='vertical').map(label));return q=>q.type!=='vertical'||(!seen.has(label(q))&&!!seen.add(label(q)))};
@@ -35,7 +36,7 @@ export async function generatePaper({config,ai,existing=[],onQuestions=()=>{},on
 }
 
 export async function regenerateOne({question:q,questions,config,ai}){
-  const row={type:q.type,count:1,points:q.points,...(q.type==='group'&&{subCount:q.sub.length||3,points:q.sub[0]?.points||0}),...(q.type==='vertical'&&{style:q.figure?.style})};
+  const row={type:q.type,count:1,points:q.points,...(q.type==='group'&&{subCount:q.sub.length||3,points:q.sub[0]?.points||0}),...(q.type==='vertical'&&{style:q.figure?.style}),...(q.type==='listen'&&{style:q.stem?'talk':'response'})};
   const reasons=(q.type==='group'?q.sub:[q]).flatMap(x=>x.review?.reasons||[]).join('；');
   const r=await ai({task:'generate',qtype:q.type,schema:schemas.generate(q.type,config),parts:generateParts({config,row,avoid:stems(questions),feedback:reasons||'老師希望換一題'})});
   const n=(r.questions||[]).map(x=>build(x,row)).filter(x=>usable(x,row)).find(fresh(questions));
@@ -115,3 +116,16 @@ export async function addReadings({questions,config,ai,onQuestions=()=>{},onProg
   }
   return out;
 }
+
+// ── 聽力音檔：每題只要求一次語音，做好就先保存
+export async function makeClips({questions,speed,has,save,say,onProgress=()=>{}}){
+  const todo=questions.filter(q=>q.script.length&&!has(clipKey(q,speed)));let i=0;
+  for(const q of todo){onProgress(`正在產生音檔，第 ${++i}／${todo.length} 段`);const key=clipKey(q,speed);if(has(key))continue;
+    let pcm=trim(await say({lines:spokenLines(q),speed})),warn=suspicious(q,pcm);
+    if(warn){const again=trim(await say({lines:spokenLines(q),speed}));if(!suspicious(q,again)){pcm=again;warn=false}}
+    await save(key,{pcm,warn})}
+}
+// 「Number one」到「Number twenty」一次念完再切開；切不乾淨時改用提示音
+export async function makeNumbers({has,save,say}){if(has(NUMBER_KEY))return;
+  const p=splitSilence(await say({lines:NUMBERS.map(n=>({speaker:'W',text:`Number ${n}.`})),direction:'Read each line clearly. Pause for two full seconds of silence between lines.'}),NUMBERS.length);
+  await save(NUMBER_KEY,{pcm:p||[],failed:!p})}

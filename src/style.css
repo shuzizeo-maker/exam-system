@@ -60,3 +60,5 @@ dialog{border:0;border-radius:12px;padding:24px;width:min(560px,94vw);color:var(
 #print .pp{border:1px solid #555;padding:6pt 10pt;margin:4pt 0 8pt;white-space:pre-wrap}#print .fig{overflow:visible;margin:6pt 0}#print .fig>*{margin:0 auto;max-width:110mm}#print .dt{font-size:1em}#print .vt{font-size:1.15em}
 #print .pt{font-size:10.5pt;color:#444;padding-left:2.7em;line-height:1.5}#print .pt p{margin:2pt 0}#print .pt b,#print .red{color:#c00000}#print .zc.u{background:none}#print .pv{display:grid;grid-template-columns:repeat(3,1fr);gap:10pt}#print .pv .pt{padding-left:0}
 #print .wl i,#print .blank i{display:block;height:24pt;margin-left:1.9em}#print .wl i{border-bottom:1px solid #999}}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
+.script{border-left:3px solid var(--board);padding:2px 0 2px 14px;margin:4px 0 10px 1.6em}.script p{margin:0 0 2px}.script .bar{margin:8px 0 0}.lis{background:#eef5f0;border-color:#9bb5a6}

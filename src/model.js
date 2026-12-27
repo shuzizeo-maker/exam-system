@@ -1,5 +1,6 @@
 import {normalizeMath,badFormulas,splitMath} from './math.js';
 import {evaluate,valueOf,close} from './calc.js';
+import {role} from './listen.js';
 import {plain,dropOrphans} from './zhuyin.js';
 import {normalizeFigure,figureProblems} from './figure.js';
 import {verticalAnswer,verticalExplanation,verticalStem,solutions} from './vertical.js';
@@ -8,10 +9,11 @@ export const SUBJECTS={國小:['國語文','數學','自然','社會','英語','
 export const PURPOSES=['小考','段考','補救教學'];
 export const DIFFICULTIES=['偏易','適中','偏難'];
 export const TYPES={
- tf:{name:'是非題'},single:{name:'單選題'},multi:{name:'多選題'},fill:{name:'填充題'},match:{name:'配合題'},short:{name:'簡答題'},group:{name:'題組'},vertical:{name:'直式題'}};
+ tf:{name:'是非題'},single:{name:'單選題'},multi:{name:'多選題'},fill:{name:'填充題'},match:{name:'配合題'},short:{name:'簡答題'},group:{name:'題組'},vertical:{name:'直式題'},listen:{name:'聽力題'}};
 export const TYPE_ORDER=Object.keys(TYPES);
-export const typesFor=s=>TYPE_ORDER.filter(t=>t!=='vertical'||(s.stage==='國小'&&s.subject==='數學'));
+export const typesFor=s=>TYPE_ORDER.filter(t=>t==='listen'?s.subject==='英語':t!=='vertical'||(s.stage==='國小'&&s.subject==='數學'));
 export const typeName=(t,subject)=>t==='short'&&subject==='數學'?'計算與應用題':TYPES[t].name;
+export const isChoice=t=>['single','multi','listen'].includes(t);
 const SCIENCE=['自然','物理','化學','生物','地球科學'];
 export const usesMath=s=>s==='數學'||SCIENCE.includes(s);
 export const LETTERS='ABCDEFGHIJKL';
@@ -46,7 +48,7 @@ export function normalizeAnswer(type,answer,options=[]){
     if(/^(○|〇|O|對|正確|是|TRUE|T)$/.test(t))return'○';
     return a;
   }
-  if(type==='single'||type==='multi'){
+  if(isChoice(type)){
     const i=options.findIndex(o=>plain(o)===a);if(i>=0&&!letters(a).length)return LETTERS[i];
     const l=letters(a);return l.length?l.join(','):a;
   }
@@ -56,9 +58,10 @@ export function normalizeAnswer(type,answer,options=[]){
 export function normalizeQuestion(raw,type=raw.type){
   type=TYPES[type]?type:'short';
   const options=(raw.options||[]).map(stripLabel).filter(Boolean);
-  const q={id:raw.id||newId(),type,stem:clean(raw.stem),options:['single','multi','match'].includes(type)?options:[],
+  const q={id:raw.id||newId(),type,stem:clean(raw.stem),options:isChoice(type)||type==='match'?options:[],
     answer:normalizeAnswer(type,raw.answer,options),explanation:clean(raw.explanation),focus:clean(raw.focus),
     bloom:clean(raw.bloom),figure:normalizeFigure(raw.figure),calc:clean(raw.calc),nozy:String(raw.nozy||''),hard:String(raw.hard||''),zyDone:!!raw.zyDone,difficulty:clean(raw.difficulty),points:Math.max(0,+raw.points||0),review:raw.review||null};
+  if(type==='listen')q.script=(raw.script||[]).map(l=>({speaker:role(l.speaker),text:clean(l.text).replace(/\s*\n\s*/g,' ')})).filter(l=>l.text);
   if(type==='match')q.left=(raw.left||[]).map(clean).filter(Boolean);
   if(type==='short')q.rubric=(raw.rubric||[]).map(r=>({points:+r.points||0,desc:clean(r.desc)})).filter(r=>r.desc);
   if(type==='group'){q.passage=clean(raw.passage);q.sub=(raw.sub||[]).map(s=>normalizeQuestion(s,s.type==='group'?'short':s.type))}
@@ -75,13 +78,14 @@ export function structureProblems(q){
   if(/（原題附圖）/.test(q.stem+(q.passage||''))&&!q.figure)p.push('原題有附圖，請在「修改」中上傳圖片');
   if(q.type==='vertical'){if(!q.figure)p.push('直式的數字不正確');else if(q.figure.style==='digits'&&solutions(q.figure.a,q.figure.b,q.figure.op,q.figure.hide).length!==1)p.push('□ 的填法不只一種');return p}
   if(q.type==='group'){if(!q.passage)p.push('題組沒有文章或資料');if(!q.sub.length)p.push('題組沒有小題');return p}
-  if(!q.stem)p.push('沒有題目內容');
-  if(q.type==='single'||q.type==='multi'){
+  if(q.type==='listen'){if(!q.script.length)p.push('沒有聽力稿');else if(q.script.length>1&&!q.stem)p.push('沒有提問');if(/[\u4e00-\u9fff]/.test(q.script.map(l=>l.text).join('')+q.stem))p.push('聽力稿含有中文，可能會念錯')}
+  else if(!q.stem)p.push('沒有題目內容');
+  if(isChoice(q.type)){
     if(q.options.length<2)p.push('選項少於兩個');
     if(new Set(q.options.map(plain)).size<q.options.length)p.push('有重複的選項');
     if(q.answer){const l=letters(q.answer);
       if(!l.length||l.some(x=>LETTERS.indexOf(x)>=q.options.length))p.push('答案不在選項中');
-      else if(q.type==='single'&&l.length>1)p.push('單選題卻有多個答案');}
+      else if(q.type!=='multi'&&l.length>1)p.push('單選題卻有多個答案');}
   }
   if(q.type==='tf'&&q.answer&&!'○✕'.includes(q.answer))p.push('是非題的答案應為 ○ 或 ✕');
   if(q.type==='match'&&(!q.left.length||!q.options.length))p.push('配合題的左右兩欄不完整');

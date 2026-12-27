@@ -2,7 +2,8 @@ import * as D from 'docx';
 import JSZip from 'jszip';
 import {typeName,LETTERS,paperPoints,answerText} from './model.js';
 import {splitMath,toOmml,plainMath} from './math.js';
-import {drawFigure,isDrawn} from './figure.js';import {verticalCells} from './vertical.js';
+import {drawFigure,isDrawn} from './figure.js';import {scriptText} from './listen.js';
+import {verticalCells} from './vertical.js';
 import {tokens,plain,isYoung} from './zhuyin.js';
 const FONT={ascii:'Times New Roman',hAnsi:'Times New Roman',eastAsia:'標楷體',cs:'Times New Roman'};
 export const ZY_FONT='Bpmf Zihi Kai Std';
@@ -46,9 +47,9 @@ function figure(f){
   const p=pictures.get(f);if(!p)return[];const k=Math.min(.85,440/p.width,250/p.height);
   return[P(new D.ImageRun({type:p.type,data:p.data,transformation:{width:Math.round(p.width*k),height:Math.round(p.height*k)}}),{alignment:D.AlignmentType.CENTER,spacing:{before:60,after:120}})]}
 function block(q,no,{teacher,showPoints,blankSpace}){
-  const out=[],bracket=['tf','single','multi'].includes(q.type);
+  const out=[],bracket=['tf','single','multi','listen'].includes(q.type),hidden=q.type==='listen'&&!teacher;
   const mark=bracket?(teacher?[run('（'),run(` ${q.answer||'　'} `,{bold:true,color:'C00000'}),run('）')]:[run('（　　）')]):[];
-  out.push(P([...mark,run(`${no}. `),...runs(q.stem,{},q),...(showPoints?[run(`（${q.points} 分）`)]:[])],{indent:{left:HANG,hanging:HANG},keepLines:true,keepNext:!!(q.options.length||q.figure)}));
+  out.push(P([...mark,run(`${no}. `),...(hidden?[]:runs(q.stem,{},q)),...(showPoints?[run(`（${q.points} 分）`)]:[])],{indent:{left:HANG,hanging:HANG},keepLines:true,keepNext:!!(q.options.length||q.figure)}));
   out.push(...figure(q.figure));
   if(q.type==='match'){
     const n=Math.max(q.left.length,q.options.length),cell=(t,w)=>new D.TableCell({width:{size:w,type:D.WidthType.DXA},margins:{top:50,bottom:50,left:100,right:100},children:[P(runs(t,{},q),{spacing:{after:0}})]});
@@ -56,6 +57,7 @@ function block(q,no,{teacher,showPoints,blankSpace}){
   }else if(q.options.length)out.push(...options(q));
   if(!teacher){if(q.type==='short')for(let i=0;i<4;i++)out.push(P([],{indent:{left:HANG},spacing:{before:260,after:0},...(!blankSpace&&{border:Object.fromEntries(['between','bottom'].map(k=>[k,{style:D.BorderStyle.SINGLE,size:4,color:'999999',space:1}]))})}));if(q.type==='short')out.push(P([]));return out}
   const note=(l,t)=>t&&out.push(P([run(l+'：',{bold:true,size:21,color:'C00000'}),...runs(t,{size:21,color:'444444'})],{indent:{left:HANG},spacing:{after:40}}));
+  if(q.type==='listen')note('聽力稿','\n'+scriptText(q.script));
   if(!bracket)note('答案',answerText(q));
   note('詳解',q.explanation);
   if(q.rubric?.length)note('評分規準','\n'+q.rubric.map(r=>`${r.points} 分：${r.desc}`).join('\n'));
@@ -67,6 +69,7 @@ async function load(questions,rasterize){const m=new Map;
     if(f?.kind==='image'){const b=atob(f.dataUrl.split(',')[1]);m.set(f,{type:f.dataUrl.startsWith('data:image/png')?'png':'jpg',data:Uint8Array.from(b,c=>c.charCodeAt(0)),width:f.width,height:f.height})}
     else if(isDrawn(f)){const d=drawFigure(f);m.set(f,{type:'png',data:await rasterize(d),width:d.width,height:d.height})}}
   return m}
+export const listenNote=m=>`每題播放 ${m.listen?.repeat||2} 次，請選出最適合的答案。`;
 export async function makeWord({questions,meta,teacher,type='blob',rasterize}){
   const loaded=await load(questions,rasterize);pictures=loaded;formulas=[];zy=meta.zhuyin||{mode:'none'};base=isYoung(meta)?(meta.grade==='三年級'?28:32):24;// 以下到產生文件前都是同步執行
   const kids=[P(run(meta.school||'',{bold:true,size:base+8}),{alignment:D.AlignmentType.CENTER}),
@@ -81,6 +84,7 @@ export async function makeWord({questions,meta,teacher,type='blob',rasterize}){
     kids.push(P(head(`${NUM[si]||si+1}、${typeName(t,meta.subject)}`+(same?`（每${t==='group'?'小':''}題 ${leaf[0].points} 分，共 ${sum} 分）`:sum?`（共 ${sum} 分）`:''),{bold:true,size:base+2}),{spacing:{before:240,after:120},keepNext:true}));
     let no=0;const opt={teacher,showPoints:!same&&sum>0,blankSpace:meta.subject==='數學'};
     if(t==='vertical'){if(qs.some(q=>q.figure?.style==='digits'))kids.push(P(head(qs.every(q=>q.figure?.style==='digits')?'在 □ 中填入正確的數字。':'用直式計算；有 □ 的，在 □ 中填入正確的數字。'),{keepNext:true}));kids.push(...verticals(qs,1,opt));return}
+    if(t==='listen')kids.push(P(run(listenNote(meta)),{keepNext:true}));
     qs.forEach((q,gi)=>{
       if(t!=='group')return kids.push(...block(q,++no,opt));
       const from=no+1,to=no+q.sub.length;

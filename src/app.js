@@ -1,10 +1,11 @@
-import {STAGES,SUBJECTS,PURPOSES,DIFFICULTIES,typesFor,typeName,usesMath,LETTERS,gradesFor,totalPoints,paperPoints,shortage,flatten,normalizeQuestion,answerText} from './model.js';
-import {createAI,listModels,pickDefault} from './gemini.js';
-import {generatePaper,reviewQuestions,splitPaper,regenerateOne,verdictOf,addReadings,needsReadings,unsure,mapText} from './workflow.js';
+import {STAGES,SUBJECTS,PURPOSES,DIFFICULTIES,typesFor,typeName,usesMath,LETTERS,gradesFor,totalPoints,isChoice,paperPoints,shortage,flatten,normalizeQuestion,answerText} from './model.js';
+import {createAI,listModels,pickDefault,listSpeech,pickSpeech,createSpeech} from './gemini.js';
+import {generatePaper,reviewQuestions,splitPaper,regenerateOne,verdictOf,addReadings,needsReadings,unsure,mapText,makeClips,makeNumbers} from './workflow.js';
 import {makeWord} from './word.js';
 import {rich,richInput,figureView,figureEditor,rasterize} from './editor.js';
 import {hasMath} from './math.js';
 import {hasZhuyin,defaultMode,setReading,carryQuestion,plainQuestion} from './zhuyin.js';
+import {parseScript,scriptText,spokenLines,clipKey,buildTrack,wav,clock,createClips,RATE,NUMBERS,NUMBER_KEY} from './listen.js';
 import {printPaper} from './print.js';
 import {createStore,toProject,fromProject} from './storage.js';
 import {readFile,TOTAL_LIMIT} from './files.js';
@@ -25,6 +26,23 @@ const fitRows=()=>{const ok=typesFor(S.settings);S.config.rows=S.config.rows.fil
 const zyMode=()=>hasZhuyin(S.settings)?S.config.zhuyin||defaultMode(S.settings):'none';
 const zyOpts=()=>({mode:zyMode(),sandhi:S.config.sandhi!==false});
 const cfg=()=>({...S.config,...S.settings,zhuyin:zyMode(),sandhi:S.config.sandhi!==false});
+const clips=createClips(),audio=new Audio;
+const listenOpts=()=>({speed:'slow',repeat:2,gap:10,...S.config.listen});
+const listening=()=>S.questions.filter(q=>q.type==='listen');
+const clipOf=q=>clips.get(clipKey(q,listenOpts().speed));
+const loadClips=async()=>{const l=listening();if(l.length&&await clips.load([NUMBER_KEY,...l.map(q=>clipKey(q,listenOpts().speed))]))drawPaper()};
+let url;function play(pcm){speechSynthesis?.cancel();if(url)URL.revokeObjectURL(url);audio.src=url=URL.createObjectURL(wav(pcm));audio.play().catch(()=>toast('瀏覽器沒有播放聲音，請再按一次。'))}
+// 不用額度：用電腦內建的英文語音試聽
+function speak(q){audio.pause();if(!window.speechSynthesis){toast('這個瀏覽器沒有內建語音。');return}speechSynthesis.cancel();const v=speechSynthesis.getVoices().filter(x=>/^en/i.test(x.lang));
+  if(!v.length)toast('這台電腦可能沒有英文語音。');for(const l of spokenLines(q)){const u=new SpeechSynthesisUtterance(l.text);u.lang='en-US';u.rate=listenOpts().speed==='slow'?.8:1;const w=v[l.speaker==='M'&&v.length>1?1:0];if(w)u.voice=w;u.pitch=l.speaker==='M'?.8:1.1;speechSynthesis.speak(u)}}
+const makeAudio=(qs=listening())=>work('準備產生音檔',async(_,p,signal)=>{
+  const model=pickSpeech(await listSpeech(S.key));if(!model)throw Error('這組金鑰沒有可用的語音模型。仍可用「電腦語音試聽」，或由老師照聽力稿念。');
+  let label='';const say=createSpeech({key:S.key,model,signal,onWait:s=>p(`${label}，額度暫時用完，等待 ${s} 秒後繼續`)}),o={has:clips.has,save:async(k,c)=>{await clips.save(k,c);drawPaper()},say,onProgress:m=>p(label=m)};
+  await makeClips({...o,questions:qs,speed:listenOpts().speed});
+  if(listening().every(clipOf)&&listening().length<=NUMBERS.length){p(label='正在產生題號');await makeNumbers(o)}
+});
+const redoAudio=async q=>{const k=clipKey(q,listenOpts().speed),old=clips.get(k);await clips.drop(k);await makeAudio([q]);if(!clips.has(k)&&old){await clips.save(k,old);drawPaper()}};
+function track(){const l=listening(),n=clips.get(NUMBER_KEY),o=listenOpts();return buildTrack({clips:l.map(q=>clipOf(q).pcm),numbers:l.length<=NUMBERS.length&&n&&!n.failed?n.pcm:null,repeat:o.repeat,gap:o.gap})}
 const annotate=(ai,p)=>needsReadings(S.questions,cfg())?addReadings({questions:S.questions,config:cfg(),ai,onQuestions:setQuestions,onProgress:p}):null;
 const title=()=>S.title||`${S.config.unit?S.config.unit+' ':''}${S.config.purpose}`;
 let warned=false;
@@ -38,7 +56,7 @@ async function work(label,fn){
   if(!S.key||!S.settings.model){openSettings('請先填寫 API 金鑰並選擇模型。');return}
   const ctl=new AbortController;S.busy={label,ctl};S.error='';S.editing=null;draw();
   const ai=createAI({key:S.key,model:S.settings.model,signal:ctl.signal});
-  try{await fn(ai,m=>{if(S.busy){S.busy.label=m;drawPaper()}})}
+  try{await fn(ai,m=>{if(S.busy){S.busy.label=m;drawPaper()}},ctl.signal)}
   catch(e){if(e.name==='AbortError')toast('已停止。完成的部分都有保留。');else S.error=e.message||'發生未預期的錯誤，請再試一次。'}
   finally{S.busy=null;save();draw()}
 }
@@ -74,13 +92,13 @@ function remove(q){const old=S.questions;setQuestions(old.filter(x=>x.id!==q.id)
 
 const download=(blob,name)=>{const u=URL.createObjectURL(blob),a=h('a',{href:u,download:name.replace(/[\\/:*?"<>|\n]/g,'_')});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)};
 async function word(teacher){
-  try{download(await makeWord({questions:S.questions,meta:{...S.settings,title:title(),zhuyin:zyOpts()},teacher,rasterize}),`${S.settings.grade}${S.settings.subject}_${title()}_${teacher?'教師卷':'學生卷'}.docx`)}catch(e){S.error='無法產生 Word：'+e.message;draw()}
+  try{download(await makeWord({questions:S.questions,meta:{...S.settings,title:title(),zhuyin:zyOpts(),listen:listenOpts()},teacher,rasterize}),`${S.settings.grade}${S.settings.subject}_${title()}_${teacher?'教師卷':'學生卷'}.docx`)}catch(e){S.error='無法產生 Word：'+e.message;draw()}
 }
-const print=teacher=>printPaper({questions:S.questions,meta:{...S.settings,title:title(),zhuyin:zyOpts()},teacher,name:`${S.settings.grade}${S.settings.subject}_${title()}_${teacher?'教師卷':'學生卷'}`});
+const print=teacher=>printPaper({questions:S.questions,meta:{...S.settings,title:title(),zhuyin:zyOpts(),listen:listenOpts()},teacher,name:`${S.settings.grade}${S.settings.subject}_${title()}_${teacher?'教師卷':'學生卷'}`});
 const FONT_URL=(location.protocol.startsWith('http')?'':'https://shuzizeo-maker.github.io/exam-system/')+'fonts/BpmfZihiKaiStd-Regular.ttf';
 async function openProject(f){try{const p=fromProject(await f.text());const old={...S};S.questions=p.questions.map(q=>normalizeQuestion(q));S.config={...defaults(),...p.config};
   const{school,stage,grade,subject,publisher}=p.settings||{};if(STAGES[stage])Object.assign(S.settings,{school:school||'',stage,grade,subject,publisher:publisher||''});
-  fitRows();S.title=p.title||'';S.mode='create';S.from=p.mode==='split'?'split':'create';S.editing=null;S.error='';save();draw();toast('已開啟專案檔。',()=>{Object.assign(S,{questions:old.questions,config:old.config,title:old.title,from:old.from});save();draw()})}catch(e){S.error=e.message;draw()}}
+  fitRows();S.title=p.title||'';S.mode='create';S.from=p.mode==='split'?'split':'create';S.editing=null;S.error='';save();draw();loadClips();toast('已開啟專案檔。',()=>{Object.assign(S,{questions:old.questions,config:old.config,title:old.title,from:old.from});save();draw()})}catch(e){S.error=e.message;draw()}}
 
 const field=(label,input,hint)=>(input.setAttribute('aria-label',label),h('label',{class:'f'},h('span',{},label),input,hint&&h('p',{class:'hint'},hint)));
 const select=(value,opts,on,label)=>h('select',{value,'aria-label':label,onchange:e=>on(e.target.value)},opts.map(o=>Array.isArray(o)?h('option',{value:o[0]},o[1]):h('option',{value:o},o)));
@@ -95,12 +113,13 @@ function uploader(target,label){
     target.files.length>0&&h('ul',{class:'files'},target.files.map(f=>h('li',{},f.name,btn('移除',()=>{target.files.splice(target.files.indexOf(f),1);draw()},'text del')))),
     target.missingFiles?.length>0&&h('p',{class:'hint warn'},`重新開啟網頁後，附件不會保留。請再上傳：${target.missingFiles.join('、')}`,btn('不需要了',()=>{target.missingFiles=[];save();draw()},'text')));
 }
+const STYLE={vertical:[['work','計算'],['digits','填空']],listen:[['mix','綜合'],['response','基本問答'],['talk','對話短文']]};
 function drawPanel(){
   const c=S.config,el=document.getElementById('panel'),s=S.settings;
   const bind=(o,k)=>e=>{o[k]=e.target.value;save()};
   const tabs=h('div',{class:'tabs'},[['create','出新題目'],['split','審現成考題']].map(([m,t])=>h('button',{type:'button','aria-pressed':String(S.mode===m),disabled:S.busy,onclick:()=>{S.mode=m;S.error='';save();draw()}},t)));
   const who=h('p',{class:'hint',style:'margin:0 0 14px'},`${s.grade}・${s.subject}${s.publisher?`・${s.publisher}版`:''}`,btn('更改',()=>openSettings(),'text',S.busy));
-  const later={英語:'聽力音檔會在第四階段加入。'}[s.subject],order=typesFor(s);
+  const order=typesFor(s);
   const mat=[h('label',{class:'f'},h('span',{},'教材內容'),h('textarea',{rows:5,value:c.material,placeholder:'貼上課文或講義重點',oninput:bind(c,'material')})),uploader(c,'或上傳教材（PDF、Word、圖片）')];
   const noMat=!c.material.trim()&&!c.files.length&&h('p',{class:'hint warn',style:'margin-bottom:14px'},'沒有教材時，審題不會核對是否超出範圍。');
   const zy=hasZhuyin(s)&&h('div',{class:'two'},field('注音',select(zyMode(),[['all','全部標注音'],['hard','只標難字'],['none','不加注音']],v=>{c.zhuyin=v;save();draw()})),zyMode()!=='none'&&field('「一」「不」',select(c.sandhi===false?'base':'sandhi',[['sandhi','標變調'],['base','標本調']],v=>{c.sandhi=v==='sandhi';save();drawPaper()})));
@@ -113,14 +132,16 @@ function drawPanel(){
   const num=(r,k,label)=>h('label',{},h('small',{},label),h('input',{type:'number',min:0,max:k==='count'?50:100,step:k==='points'?'any':1,value:r[k],'aria-label':`${tn(r.type)}${label}`,oninput:e=>{const v=Math.max(0,+e.target.value||0);r[k]=k==='points'?v:Math.min(50,Math.floor(v));sum();save()}}));
   const sumEl=h('div',{class:'sum'});
   const sum=()=>{const t=totalPoints(c.rows);sumEl.replaceChildren(h('span',{},h('b',{},`總分 ${t} 分`),t!==100&&h('span',{class:'hint warn'},'　不是 100 分')),
-    c.rows.length<order.length?btn('＋ 新增題型',()=>{const t=order.find(t=>!c.rows.some(r=>r.type===t));c.rows.push({type:t,count:5,points:2,subCount:3,style:'work'});save();draw()},'text',S.busy):'')};
+    c.rows.length<order.length?btn('＋ 新增題型',()=>{const t=order.find(t=>!c.rows.some(r=>r.type===t));c.rows.push({type:t,count:5,points:2,subCount:3,style:STYLE[t]?.[0][0]});save();draw()},'text',S.busy):'')};
   sum();
-  const rows=c.rows.map(r=>h('div',{class:'row'+(['group','vertical'].includes(r.type)?' g':'')},h('label',{},h('small',{},'題型'),select(r.type,order.filter(t=>t===r.type||!c.rows.some(x=>x.type===t)).map(t=>[t,tn(t)]),v=>{r.type=v;r.subCount||=3;r.style||='work';save();draw()})),
-    num(r,'count',r.type==='group'?'組數':'題數'),r.type==='group'&&num(r,'subCount','每組小題'),r.type==='vertical'&&h('label',{},h('small',{},'形式'),select(r.style||'work',[['work','計算'],['digits','填空']],v=>{r.style=v;save()},'直式形式')),num(r,'points',r.type==='group'?'每小題分':'每題配分'),h('button',{type:'button','aria-label':`移除${tn(r.type)}`,onclick:()=>{c.rows.splice(c.rows.indexOf(r),1);save();draw()}},'×')));
-  el.replaceChildren(tabs,who,...(later?[h('p',{class:'note hint'},later)]:[]),
+  const lo=listenOpts(),setL=(k,v)=>{c.listen={...lo,[k]:v};save();draw();loadClips()};
+  const lis=c.rows.some(r=>r.type==='listen')&&h('div',{class:'three'},field('語速',select(lo.speed,[['slow','慢'],['normal','一般']],v=>setL('speed',v))),field('播放次數',select(String(lo.repeat),['1','2','3'],v=>setL('repeat',+v))),field('作答秒數',h('input',{type:'number',min:3,max:60,value:lo.gap,onchange:e=>setL('gap',Math.min(60,Math.max(3,+e.target.value||10)))})));
+  const rows=c.rows.map(r=>h('div',{class:'row'+(['group','vertical','listen'].includes(r.type)?' g':'')},h('label',{},h('small',{},'題型'),select(r.type,order.filter(t=>t===r.type||!c.rows.some(x=>x.type===t)).map(t=>[t,tn(t)]),v=>{r.type=v;r.subCount||=3;r.style=STYLE[v]?.[0][0];save();draw()})),
+    num(r,'count',r.type==='group'?'組數':'題數'),r.type==='group'&&num(r,'subCount','每組小題'),STYLE[r.type]&&h('label',{},h('small',{},'形式'),select(r.style||STYLE[r.type][0][0],STYLE[r.type],v=>{r.style=v;save()},r.type==='listen'?'聽力形式':'直式形式')),num(r,'points',r.type==='group'?'每小題分':'每題配分'),h('button',{type:'button','aria-label':`移除${tn(r.type)}`,onclick:()=>{c.rows.splice(c.rows.indexOf(r),1);save();draw()}},'×')));
+  el.replaceChildren(tabs,who,
     h('div',{class:'two'},field('評量目的',select(c.purpose,PURPOSES,v=>{c.purpose=v;save();drawPaper()})),field('難度',select(c.difficulty,DIFFICULTIES,v=>{c.difficulty=v;save()}))),
     field('單元名稱',h('input',{value:c.unit,placeholder:'例如：第三課 大航海時代的臺灣',oninput:bind(c,'unit')})),...mat,...(noMat?[noMat]:[]),...zyRow,
-    h('span',{class:'lab'},'題型與配分'),h('div',{class:'rows'},rows),sumEl,
+    h('span',{class:'lab'},'題型與配分'),h('div',{class:'rows'},rows),sumEl,...(lis?[lis]:[]),
     field('其他要求（選填）',h('textarea',{rows:2,style:'min-height:60px',value:c.extra,placeholder:'例如：多一點生活情境題、不要考年代',oninput:bind(c,'extra')})),btn(S.questions.length?'重新出一份':'開始出題並審題',()=>create(false),'main',S.busy));
 }
 
@@ -135,15 +156,18 @@ function zhuyin(q){const o=zyOpts();if(o.mode==='none')return()=>null;
     pick:(t,r)=>change(x=>{edit(x,s=>mapText(s,(u,i)=>i===t.part?setReading(u,t.c,t.i,r):u));x.nozy=x.nozy.replaceAll(t.c,'');if(!x.hard.includes(t.c))x.hard+=t.c}),
     hide:(c,off)=>change(x=>{if(o.mode==='all')x.nozy=off?x.nozy+c:x.nozy.replaceAll(c,'');else{x.hard=off?x.hard.replaceAll(c,''):x.hard+c;if(!off)x.nozy=x.nozy.replaceAll(c,'')}})})})}
 function body(q,no){
-  const on=q.type==='single'||q.type==='multi'?q.answer.split(','):[],b=!!S.busy;
+  const on=isChoice(q.type)?q.answer.split(','):[],b=!!S.busy;
   // 直接點公式修改：改完標示需重新審題
   const fix=(change)=>b?null:t=>{const qs=structuredClone(S.questions),x=qs.flatMap(p=>[p,...(p.sub||[])]).find(p=>p.id===q.id);change(x,t);if(x.review)x.review.stale=true;setQuestions(qs)};
   const z=zhuyin(q);
-  return[h('div',{class:'stem'},`${no}. `,rich(q.stem,fix((x,t)=>x.stem=t),z((x,f)=>x.stem=f(x.stem))),q.points?`（${q.points} 分）`:''),figureView(q.figure,q.type==='vertical'),
-    q.left?.length>0&&h('div',{class:'opts'},q.left.map((x,i)=>h('div',{},`${i+1}. `,rich(x,fix((y,t)=>y.left[i]=t),z((y,f)=>y.left[i]=f(y.left[i])))))),
+  const rest=()=>[q.left?.length>0&&h('div',{class:'opts'},q.left.map((x,i)=>h('div',{},`${i+1}. `,rich(x,fix((y,t)=>y.left[i]=t),z((y,f)=>y.left[i]=f(y.left[i])))))),
     q.options.length>0&&h('div',{class:'opts'},q.options.map((o,i)=>h('div',{class:on.includes(LETTERS[i])?'on':null},`(${LETTERS[i]}) `,rich(o,fix((x,t)=>x.options[i]=t),z((x,f)=>x.options[i]=f(x.options[i])))))),
     h('div',{class:'meta'},h('p',{},h('b',{},'答案：'),rich(answerText(q),fix((x,t)=>x.answer=t))),q.explanation&&h('p',{},h('b',{},'詳解：'),rich(q.explanation,fix((x,t)=>x.explanation=t))),q.rubric?.length>0&&h('p',{},h('b',{},'評分規準：'),q.rubric.flatMap((r,i)=>[i?'；':'',`${r.points} 分 `,rich(r.desc)])),
       (q.focus||q.bloom||q.difficulty)&&h('p',{class:'hint'},[q.focus&&'考查重點：'+q.focus,q.bloom&&'認知層次：'+q.bloom,q.difficulty&&'預估難度：'+q.difficulty].filter(Boolean).join('　'))),reviewView(q)];
+  if(q.type==='listen'){const c=clipOf(q);return[h('div',{class:'stem'},`${no}. `,q.points?`（${q.points} 分）`:''),h('div',{class:'script'},q.script.map(l=>h('p',{},h('b',{},l.speaker==='M'?'男：':'女：'),l.text)),q.stem&&h('p',{},h('b',{},'提問：'),q.stem),
+      h('div',{class:'bar'},c?[btn('▶ 播放',()=>play(c.pcm)),h('span',{class:'hint'+(c.warn?' warn':'')},clock(c.pcm.length/RATE)+(c.warn?'　長度不太合理，可能漏念或多念，請仔細聽。':'')),btn('重做音檔',()=>redoAudio(q),'text',b)]:[btn('電腦語音試聽',()=>speak(q)),h('span',{class:'hint'},'還沒有音檔')])),...rest()]}
+  return[h('div',{class:'stem'},`${no}. `,rich(q.stem,fix((x,t)=>x.stem=t),z((x,f)=>x.stem=f(x.stem))),q.points?`（${q.points} 分）`:''),figureView(q.figure,q.type==='vertical'),
+    ...rest()];
 }
 function editor(q){
   const n=plainQuestion(q),mathy=usesMath(S.settings.subject)||hasMath(JSON.stringify([q.stem,q.passage,q.options,q.answer,q.explanation,q.sub])),lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean);
@@ -151,14 +175,14 @@ function editor(q){
   const area=(l,value,on,rows=2)=>mathy?richInput(l,value,on):field(l,h('textarea',{rows,value,oninput:e=>on(e.target.value)}));
   const form=(x,i)=>{const t=(k,l,r=2)=>area(l,x[k],v=>x[k]=v,r);
     if(x.type==='vertical')return h('div',{},figureEditor(x.figure,f=>x.figure=f,true),field('配分',h('input',{type:'number',min:0,step:'any',value:x.points,oninput:e=>x.points=+e.target.value||0})));
-    return h('div',{class:i?'sub':null},i&&h('b',{},`小題 ${i}・${tn(x.type)}`),t('stem','題目',3),!i&&figureEditor(x.figure,f=>x.figure=f),
+    return h('div',{class:i?'sub':null},i&&h('b',{},`小題 ${i}・${tn(x.type)}`),x.script&&field('聽力稿（M 是男聲、W 是女聲，一行一句）',h('textarea',{rows:5,value:scriptText(x.script),oninput:e=>x.script=parseScript(e.target.value)})),t('stem',x.script?'最後的提問（基本問答可留空）':'題目',3),!i&&!x.script&&figureEditor(x.figure,f=>x.figure=f),
       x.left&&area('左欄（一行一個）',x.left.join('\n'),v=>x.left=lines(v),4),
-      ['single','multi','match'].includes(x.type)&&area(x.type==='match'?'右欄（一行一個）':'選項（一行一個，不用寫 A、B、C、D）',x.options.join('\n'),v=>x.options=lines(v),4),
+      (isChoice(x.type)||x.type==='match')&&area(x.type==='match'?'右欄（一行一個）':'選項（一行一個，不用寫 A、B、C、D）',x.options.join('\n'),v=>x.options=lines(v),4),
       h('div',{class:'two'},mathy&&['fill','short'].includes(x.type)?t('answer',x.type==='fill'?'答案（多格以；分隔）':'答案'):field('答案',h('input',{value:x.answer,oninput:e=>x.answer=e.target.value}),{multi:'例如 A,C',match:'例如 1-C；2-A',fill:'多格以；分隔',tf:'○ 或 ✕'}[x.type]),field('配分',h('input',{type:'number',min:0,step:'any',value:x.points,oninput:e=>x.points=+e.target.value||0}))),
       t('explanation','詳解'),x.rubric&&field('評分規準（一行一項，例如：3 分 說明完整）',h('textarea',{rows:3,value:x.rubric.map(r=>`${r.points} 分 ${r.desc}`).join('\n'),oninput:e=>x.rubric=lines(e.target.value).map(l=>{const m=l.match(/^([\d.]+)\s*分?\s*[:：]?\s*(.*)$/);return m?{points:+m[1],desc:m[2]}:{points:0,desc:l}})})))};
   const done=()=>{n.calc='';(n.sub||[]).forEach(x=>x.calc='');const r=normalizeQuestion(carryQuestion(n,q));const pairs=r.type==='group'?r.sub.map((x,i)=>[x,q.sub[i]]):[[r,q]];
-    const core=x=>JSON.stringify([x.stem,x.options,x.left,x.answer,x.explanation,x.rubric,x.figure]);
-    pairs.forEach(([x,o])=>{if(x.review&&(core(x)!==core(o)||r.passage!==q.passage||r.stem!==q.stem||JSON.stringify(r.figure)!==JSON.stringify(q.figure)))x.review={...x.review,stale:true}});S.editing=null;replace(r);drawPanel()};
+    const core=x=>JSON.stringify([x.stem,x.options,x.left,x.answer,x.explanation,x.rubric,x.figure,x.script]);
+    pairs.forEach(([x,o])=>{if(x.review&&(core(x)!==core(o)||r.passage!==q.passage||r.stem!==q.stem||JSON.stringify(r.figure)!==JSON.stringify(q.figure)))x.review={...x.review,stale:true}});S.editing=null;replace(r);drawPanel();loadClips()};
   return h('div',{class:'edit'},q.type==='group'?[area('共用文章',n.passage,v=>n.passage=v,8),figureEditor(n.figure,f=>n.figure=f),n.sub.map((x,i)=>form(x,i+1))]:form(n),
     h('div',{class:'bar'},btn('儲存修改',done,'main'),btn('取消',()=>{S.editing=null;drawPaper()})));
 }
@@ -177,6 +201,9 @@ function drawPaper(){
     else out.push(h('p',{class:'hint'+(ask?' warn':'')},ask?`還有 ${ask} 個破音字待確認（黃底），點字就能選讀音。`:'注音由詞庫與 AI 判斷，請老師看過；點字可以更改讀音。'));
     out.push(h('p',{class:'hint',style:'margin-bottom:14px'},'列印可直接用，也能存成 PDF。要用 Word 檔，電腦需先安裝',h('a',{href:FONT_URL,download:''},'注音字型'),'（約 17 MB）。'));
   }
+  const lq=listening();if(lq.length&&!b){const made=lq.filter(clipOf).length,o=listenOpts(),sec=made===lq.length?track().length/RATE:0;
+    out.push(h('div',{class:'note lis'},h('div',{class:'bar',style:'margin:0'},h('b',{},`聽力音檔 ${made}／${lq.length} 段`),made<lq.length?btn(made?'接著產生音檔':'產生音檔',()=>makeAudio()):[btn('下載完整音檔',()=>download(wav(track()),`${S.settings.grade}英語聽力_${title()}.wav`)),btn('▶ 播放完整音檔',()=>play(track()))],btn('停止播放',()=>{audio.pause();speechSynthesis?.cancel()},'text')),
+      h('p',{class:'hint'},made<lq.length?`請先改好題目再產生。大約需要 ${lq.length-made+(clips.has(NUMBER_KEY)?0:1)} 次 Gemini 語音要求，付費方案會計費；免費額度較少，用完可改天接著做。`:`全長 ${clock(sec)}，每題播放 ${o.repeat} 次、留 ${o.gap} 秒作答${clips.get(NUMBER_KEY)?.failed||!clips.has(NUMBER_KEY)||lq.length>NUMBERS.length?'，每題以提示音開始':'，每題先念題號'}。考前請整份聽過一次。`)))}
   if(S.from==='split'&&vs.every(v=>v==='none')&&!b)out.push(h('div',{class:'note'},'請先確認題目拆得正確，特別是選項、答案與配分，再開始審題。'));
   if(!b&&(pending||lack))out.push(h('div',{class:'bar'},lack>0&&btn(`補齊缺少的 ${lack} ${'題'}`,()=>create(true)),pending>0&&btn(`審${pending===qs.length?'全部':'未完成的'}題目`,()=>work('準備審題',async(ai,p)=>{await reviewPending(ai,p);await annotate(ai,p)}),'main')));
   if(!b&&!pending)out.push(h('p',{class:'hint'},bad?`審題完成，有 ${bad} 題需要你看一下。`:'審題完成，沒有發現問題。使用前仍請老師親自看過。'));
@@ -211,4 +238,4 @@ function draw(){drawPanel();drawPaper();drawToast();document.querySelectorAll('h
 const opener=h('input',{type:'file',accept:'.json',hidden:true,onchange:e=>{const f=e.target.files[0];e.target.value='';if(f)openProject(f)}});
 document.getElementById('app').append(h('header',{},h('h1',{},'出題與審題系統'),btn('開啟專案檔',()=>opener.click()),btn('下載專案檔',()=>download(new Blob([toProject({settings:S.settings,config:S.config,questions:S.questions,title:S.title,mode:S.from})],{type:'application/json'}),`${title()}_專案檔.json`)),btn('基本設定',()=>openSettings()),opener),
   h('div',{class:'wrap'},h('section',{id:'panel',class:'panel','aria-label':'出題設定'}),h('main',{id:'paper',class:'paper'})),h('div',{id:'toast'}));
-draw();if(!S.key)openSettings();
+draw();loadClips();if(!S.key)openSettings();

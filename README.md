@@ -21,3 +21,7 @@ npm run build
 ## 國小注音
 
 國小（英語除外）可選「全部標注音」「只標難字」「不加注音」。直接列印或存 PDF 不需安裝字型；Word 檔需先安裝 `fonts/BpmfZihiKaiStd-Regular.ttf`。資料與字型授權見 [NOTICE.md](NOTICE.md)。
+
+## 英語聽力
+
+科目選「英語」後可加入「聽力題」。音檔使用 Gemini 語音模型，按下「產生音檔」才會使用額度；完成的音檔存在該瀏覽器，請下載 WAV 保存。

@@ -1,3 +1,4 @@
+import {scriptText} from './listen.js';
 import {TYPES,LETTERS,typeName,usesMath} from './model.js';
 import {figureText} from './figure.js';
 import {plain,isYoung} from './zhuyin.js';
@@ -22,13 +23,15 @@ const FIG_RULES={
   table:'table 表格：headers 是欄名，rows 是各列內容。'};
 const figureRule=c=>{const k=FIG_KINDS(c);return k.length?'圖表 figure：確實需要時才用，不需要時 kind 填 none。圖由程式依資料繪製，題目文字與圖的數字必須一致。圖會放在題目下方，請寫「下圖」「下表」。\n'+Object.keys(FIG_RULES).filter(x=>k.includes(x)).map(x=>'- '+FIG_RULES[x]).join('\n'):''};
 const mathRule=c=>usesMath(c.subject)?'公式寫法：分數、根號、次方、算式、代數式與化學式用 LaTeX，前後各加一個 $，例如 $\\frac{3}{4}$、$x^2$；JSON 字串裡的反斜線要寫成兩個。單純的整數或單位不必用公式。金額寫「50 元」，不可用 $ 代表金額。'+(c.stage==='國小'?'乘除用 \\times、\\div，單位用中文（公分、公斤），帶分數寫成 $1\\frac{2}{5}$，不使用負數或未知數 x（除非教材有教）。':'')+(c.subject==='數學'?'':'化學式寫成 $\\mathrm{H_2O}$，單位用正體並與數字留空格。'):'';
+const SCRIPT=arr(obj({speaker:oneOf('M','W'),text:S}));
 function questionSchema(type,c){
   if(type==='vertical')return obj({a:{type:'INTEGER'},b:{type:'INTEGER'},op:oneOf('+','−','×','÷')});
   const kinds=FIG_KINDS(c),base={...baseFields,...(c?.subject==='數學'&&{calc:S})};
   const fig=kinds.length?{figure:figureSchema(kinds)}:{};
   if(type==='group')return obj({passage:S,...fig,sub:arr(obj({type:oneOf('single','multi','tf','fill','short'),...base,options:arr(S),rubric},['type',...Object.keys(base)]))});
   const p={...base,...fig};
-  if(['single','multi','match'].includes(type))p.options=arr(S);
+  if(type==='listen')p.script=SCRIPT;
+  if(['single','multi','match','listen'].includes(type))p.options=arr(S);
   if(type==='match')p.left=arr(S);
   if(type==='short')p.rubric=rubric;
   return obj(p);
@@ -39,7 +42,7 @@ export const schemas={
   review:obj({reviews:arr(obj({id:S,answerCorrect:oneOf('yes','no','unsure'),multipleCorrect:B,outOfScope:B,sameMeaning:B,
     issues:arr(obj({category:oneOf('內容','題意','選項','用字','公平性','出處','科目專業','其他'),message:S})),suggestion:S}))}),
   zhuyin:obj({questions:arr(obj({id:S,readings:arr(obj({n:{type:'INTEGER'},reading:S})),hide:arr(S),hard:arr(S)}))}),
-  split:obj({questions:arr(obj({type:oneOf(...Object.keys(TYPES)),stem:S,options:arr(S),left:arr(S),passage:S,answer:S,explanation:S,points:N,
+  split:obj({questions:arr(obj({type:oneOf(...Object.keys(TYPES)),stem:S,options:arr(S),left:arr(S),script:SCRIPT,passage:S,answer:S,explanation:S,points:N,
     sub:arr(obj({type:oneOf('single','multi','tf','fill','short'),stem:S,options:arr(S),answer:S,explanation:S,points:N},['type','stem','answer']))},['type','stem','answer'])),}),
 };
 const TYPE_RULES={
@@ -49,9 +52,11 @@ const TYPE_RULES={
   fill:'題幹用「________」表示空格，每題 1 到 2 格，答案要明確而且唯一。多格時 answer 以「；」分隔。',
   match:'stem 是作答說明。left 是左欄項目（4 到 6 個），options 是右欄項目，可比左欄多 1 到 2 個，都不要加編號。answer 寫成「1-C；2-A」。',
   short:'answer 寫參考答案。rubric 是評分規準，各級分數由高到低，最高分等於該題配分。',
+  listen:'script 是聽力稿，全部用英文；speaker 只有 M（男）和 W（女），最多兩人，text 是要念的一句或幾句話，不要寫動作或音效說明。數字、時間、縮寫要寫成容易正確念出的形式。學生只看得到選項，聽力稿與提問都不會印出，所以必須聽懂才能作答。options 用英文，不要加英文字母，長度相近。answer 只寫一個英文字母，並平均分散。explanation 用中文。',
   vertical:'只要給兩個整數 a、b 與運算符號 op。數字的位數與進退位要符合單元與年級。除法的 a 是被除數、b 是除數；減法 a 要大於 b。各題的數字不可重複。',
   group:'passage 是一段文章、史料或以文字呈現的資料，由所有小題共用；sub 是小題。小題必須根據 passage 才能作答，小題之間不可互相洩漏答案。選擇題 4 個選項、不要加英文字母，answer 寫英文字母；是非題 answer 用「○」或「✕」；填充題空格用「________」；簡答題附 rubric。',
 };
+const LISTEN_STYLE={response:'全部出「基本問答」：script 只有一句問話或一句陳述，stem 填空字串，選項是可能的回應，選出最適合的一個。',talk:'全部出「對話與短文」：script 是兩人對話 2 到 6 句，或一人的短文、廣播、留言；stem 是英文提問，會在最後念出。',mix:'一半出「基本問答」（script 只有一句話，stem 填空字串，選項是最適合的回應），一半出「對話與短文」（script 是兩人對話 2 到 6 句或一人短文，stem 是最後念出的英文提問）。'};
 const SUBJECT_RULES={
   國語文:'字音、字形、詞義依教育部國語辭典。引用古文或名家作品時，只引用你確定的原文並註明作者與篇名；不確定時請自行撰寫短文，不可假造出處。',
   社會:'年代、人名、地名必須正確。史料若是為命題而改寫，要寫明「改寫」。涉及爭議議題時並陳不同觀點。用語採臺灣習慣。',
@@ -76,7 +81,7 @@ export function generateParts({config:c,row,avoid=[],feedback}){
   const lines=[`你是臺灣資深的${who(c)}教師與命題委員。請用繁體中文與臺灣用語命題。`,
     `單元：${c.unit||'依教材內容'}`,`評量目的：${c.purpose}。${PURPOSE[c.purpose]||''}`,`整體難度分配：${DIFF[c.difficulty]}`,
     `請出 ${row.count} ${row.type==='group'?`個題組，每個題組剛好 ${row.subCount} 個小題，小題每題 ${row.points} 分`:`題${typeName(row.type,c.subject)}，每題 ${row.points} 分`}。`,
-    `題型規則：${TYPE_RULES[row.type]}`,`科目規則：${subj(SUBJECT_RULES,c.subject)}`,row.type!=='vertical'&&mathRule(c),row.type!=='vertical'&&figureRule(c),
+    `題型規則：${TYPE_RULES[row.type]}`,row.type==='listen'&&`聽力形式：${LISTEN_STYLE[row.style]||LISTEN_STYLE.mix}每題 ${c.stage==='高中'?4:3} 個選項。${c.stage==='國小'?'句子要短，用最常見的單字。':''}`,`科目規則：${subj(SUBJECT_RULES,c.subject)}`,row.type!=='vertical'&&mathRule(c),row.type!=='vertical'&&figureRule(c),
     hasMaterial(c)?'只能考教材裡有的內容。教材沒有提到的事實不要考。':'沒有提供教材，請依該年級一般課程範圍命題，避免冷僻內容。',
     '認知層次要分散，不要全部都是記憶題。誘答選項要對應學生常見的錯誤。內容不可有性別、族群或地區偏見。',
     '用字符合學生年級程度。每題都要有答案、詳解（說明為什麼對、其他為什麼錯）與考查重點。題幹不可洩漏答案。詳解提到選項時請寫選項內容。'].filter(Boolean);
@@ -87,7 +92,7 @@ export function generateParts({config:c,row,avoid=[],feedback}){
   return[...materialParts(c),{text:lines.join('\n')}];
 }
 const images=items=>items.flatMap(({id,q,parent})=>[parent?.figure,q.figure].filter(f=>f?.kind==='image').flatMap(f=>[{text:`〈${id}〉的附圖：`},{inlineData:{mimeType:f.dataUrl.slice(5,f.dataUrl.indexOf(';')),data:f.dataUrl.split(',')[1]}}]));
-const show=(items,withAnswer)=>plain(items.map(({id,q,passage,parent,blind})=>[`〈${id}〉${TYPES[q.type].name}`,passage&&`共用文章：${passage}`,figureText(parent?.figure),`題目：${q.stem}`,figureText(q.figure),
+const show=(items,withAnswer)=>plain(items.map(({id,q,passage,parent,blind})=>[`〈${id}〉${TYPES[q.type].name}`,passage&&`共用文章：${passage}`,figureText(parent?.figure),q.script&&`聽力稿（學生只用聽的）：\n${scriptText(q.script)}`,q.type==='listen'&&!q.stem?'題目：選出最適合的回應':`題目：${q.stem}`,figureText(q.figure),
   q.left?.length&&'左欄：'+q.left.map((x,i)=>`${i+1}. ${x}`).join('　'),q.options.length&&'選項：'+q.options.map((x,i)=>`(${LETTERS[i]}) ${x}`).join('　'),
   withAnswer&&`原答案：${q.answer||'（未提供）'}`,withAnswer&&q.explanation&&`原詳解：${q.explanation}`,withAnswer&&q.rubric?.length&&'評分規準：'+q.rubric.map(r=>`${r.points}分 ${r.desc}`).join('；'),
   withAnswer&&`另一位老師的作答：${blind||'（無）'}`].filter(Boolean).join('\n')).join('\n\n'));
@@ -103,13 +108,15 @@ export const reviewParts=({config:c,items})=>[...materialParts(c),...images(item
 - issues：題意不清、洩漏答案、選項長度懸殊、誘答不合理、用字超過年級程度、偏見等具體問題。沒有問題就給空陣列，不要硬找。
 - suggestion：有問題時寫出具體的修改方式，沒有就留空字串。
 ${subj(REVIEW_RULES,c.subject)}
+${items.some(i=>i.q.type==='listen')?'聽力題加查：不聽內容、只看選項能不能猜出答案；對話是否自然；只聽兩次是否記得住。學生看不到聽力稿是正常的，不要列為問題。':''}
 ${isYoung(c)?'這是低年級試題，加查：是否有超過該年級的難字、過長或太繞的句子，以「用字」類別列出。':''}
 用繁體中文，簡短清楚。
 
 `+show(items,true)}];
 export const splitParts=({config:c,source})=>[{text:'【考題開始】\n'+(source.text||'')},...source.files.map(f=>f.part),{text:`【考題結束】請把以上${who(c)}考題拆成一題一題，依原順序放進 questions。
 - 完全保留原文，不要修改、訂正或補寫。發現錯誤也照抄。
-- type：tf 是非、single 單選、multi 多選、fill 填充、match 配合、short 簡答、group 題組。
+- type：tf 是非、single 單選、multi 多選、fill 填充、match 配合、short 簡答、group 題組、listen 聽力題。
+- 聽力題的聽力稿放 script（speaker 只用 M 或 W），最後的提問放 stem；原卷沒有附聽力稿時 script 給空陣列。
 - 共用文章或資料的小題放在同一個 group，文章放 passage，小題放 sub，group 的 stem 留空。
 - options 不含代號；配合題左欄放 left、右欄放 options。原卷用 1、2、3、4 當選項代號時，答案換成 A、B、C、D。
 - 填充空格統一寫成「________」。
