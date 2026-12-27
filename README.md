@@ -17,3 +17,7 @@ npm run build
 ```
 
 將更新後的 `index.html` 推送到 `main`，GitHub Pages 就會更新。設計說明見 `docs/`。
+
+## 國小注音
+
+國小（英語除外）可選「全部標注音」「只標難字」「不加注音」。直接列印或存 PDF 不需安裝字型；Word 檔需先安裝 `fonts/BpmfZihiKaiStd-Regular.ttf`。資料與字型授權見 [NOTICE.md](NOTICE.md)。

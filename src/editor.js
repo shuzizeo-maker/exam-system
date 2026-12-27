@@ -3,14 +3,29 @@ import 'mathlive/fonts.css';
 import {splitMath,toMathML,normalizeMath} from './math.js';
 import {drawFigure,isDrawn,normalizeFigure,KIND_NAMES} from './figure.js';
 import {verticalCells,OPS} from './vertical.js';
+import {tokens,plain,parseSyllable,readings} from './zhuyin.js';
 MathfieldElement.fontsDirectory=null;MathfieldElement.soundsDirectory=null;MathfieldElement.locale='zh-tw';
-const el=(tag,p={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(p)){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='value')e.value=v;else if(v!=null&&v!==false)e.setAttribute(k,v===true?'':v)}e.append(...kids.flat(9).filter(x=>x!=null&&x!==false));return e};
+export const el=(tag,p={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(p)){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='value')e.value=v;else if(v!=null&&v!==false)e.setAttribute(k,v===true?'':v)}e.append(...kids.flat(9).filter(x=>x!=null&&x!==false));return e};
 
 function show(node,tex){try{node.innerHTML=toMathML(tex);node.classList.remove('broken')}catch{node.textContent=tex;node.classList.add('broken')}}
-// 顯示文字與公式；給 onSave 時，點公式即可修改
-export function rich(text,onSave){
+// 一個字與右側的直排注音；注音不會被複製，也不會被重複朗讀
+function zhuyinChar(t,z,part){
+  const kids=[t.c];
+  if(t.show){const{body,tone,light}=parseSyllable(t.reading);kids.push(el('span',{class:'zb'+(light?' li':''),'aria-hidden':'true'},el('span',{class:'zs'},light&&el('i',{class:'dot'},'˙'),body.map(b=>el('i',{},b==='ㄧ'?'一':b))),el('i',{class:'zt'},tone)))}
+  const s=el('span',{class:'zc'+(t.show&&t.state==='unsure'?' u':'')+(z.pick?' can':'')},kids);
+  if(z.pick){s.addEventListener('click',()=>readingDialog(t,z,part));if(t.show&&t.list.length>1){s.tabIndex=0;s.setAttribute('role','button');s.setAttribute('aria-label',`${t.c}，讀音 ${t.reading}，${t.state==='unsure'?'待確認，':''}按一下更改`);s.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();readingDialog(t,z,part)}})}}
+  return s}
+function readingDialog(t,z,part){
+  const d=el('dialog',{class:'zd','aria-label':`「${t.c}」的注音`});const go=f=>()=>{d.close();f()};
+  d.append(el('h2',{},`「${t.c}」的注音`),el('div',{class:'keys'},readings(t.c).map(r=>el('button',{type:'button','aria-pressed':String(t.show&&r===t.reading),onclick:go(()=>z.pick({...t,part},r))},r))),
+    el('div',{class:'bar',style:'margin:16px 0 0'},t.show&&el('button',{type:'button',onclick:go(()=>z.hide(t.c,true))},'本題不標這個字'),!t.show&&el('button',{type:'button',onclick:go(()=>z.hide(t.c,false))},'標上注音'),el('button',{type:'button',onclick:()=>d.close()},'取消')));
+  d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal()}
+// 標點跟著前一個字，避免落在行首
+function zhuyinText(text,z,part){const out=[];for(const t of tokens(text,z)){if(t.reading)out.push(zhuyinChar(t,z,part));else if(/[，。、；：？！」』）…]/.test(t.c)&&out.at(-1)?.classList){const g=out.at(-1).classList.contains('zg')?out.pop():el('span',{class:'zg'},out.pop());g.append(t.c);out.push(g)}else typeof out.at(-1)==='string'?out.push(out.pop()+t.c):out.push(t.c)}return out}
+// 顯示文字與公式；給 onSave 時，點公式即可修改；給 z 時加上注音
+export function rich(text,onSave,z){
   const parts=splitMath(text);
-  return parts.map((p,i)=>{if(p.tex==null)return p.text;const s=el('span',{class:'fx'});show(s,p.tex);
+  return parts.map((p,i)=>{if(p.tex==null)return z?zhuyinText(p.text,z,i):plain(p.text);const s=el('span',{class:'fx'});show(s,p.tex);
     if(onSave){s.classList.add('can');s.setAttribute('role','button');s.tabIndex=0;s.title='點一下修改公式';s.setAttribute('aria-label','修改公式');
       const open=()=>formulaDialog(p.tex,t=>onSave(parts.map((q,j)=>q.tex==null?q.text:j===i?(t?`$${t}$`:''):`$${q.tex}$`).join('')));
       s.addEventListener('click',open);s.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}})}

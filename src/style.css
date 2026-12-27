@@ -45,3 +45,18 @@ dialog{border:0;border-radius:12px;padding:24px;width:min(560px,94vw);color:var(
 .fig{margin:10px 0;overflow-x:auto}.fig svg,.fig img{max-width:100%;height:auto;display:block}.dt{border-collapse:collapse;font:17px/1.6 var(--exam)}.dt th,.dt td{border:1px solid #77847e;padding:3px 16px;text-align:center}.dt caption{padding-bottom:4px}
 .vt{border-collapse:collapse;margin:10px 0 10px 1.6em;font:22px/1.4 "Times New Roman",serif}.vt td{width:28px;height:32px;padding:0;text-align:center}.vt .ln{border-top:2px solid var(--ink)}.vt .an{color:var(--red);font-weight:700}
 .fe{border-top:1px solid var(--line);padding-top:12px;margin-bottom:14px}
+.zc{display:inline-flex;align-items:center;white-space:nowrap;border-radius:3px;line-height:1.5}.zc.can{cursor:pointer}.zc.can:hover{background:#dfeae3}.zc.u{background:#ffe08a}.zg{white-space:nowrap}
+.zb{font-family:var(--ui);font-weight:500;display:inline-flex;align-items:center;font-size:.4em;line-height:.98;user-select:none;margin:0 .1em 0 .12em}.zb i{font-style:normal;display:block;height:.98em}.zs{display:flex;flex-direction:column;align-items:center;width:1em}.zs .dot{height:.55em;line-height:.9}.zb .zt{width:.75em;height:1em;font-size:1.15em;margin-top:-.7em;text-align:center}
+.zd{width:min(420px,94vw)}.zd .keys button{font-size:20px}.zd [aria-pressed=true]{background:var(--board);color:#fff}
+/* 有注音時放大題目 */
+:is(.stem,.passage,.opts):has(.zb){font-size:25px!important;line-height:1.7!important}
+#print{display:none}
+@page{size:A4;margin:16mm 15mm 18mm;@bottom-center{content:"第 " counter(page) " 頁，共 " counter(pages) " 頁";font-size:10pt}}
+@media print{body{background:#fff}body>*:not(#print){display:none!important}
+#print{display:block;color:#000;font:12pt/1.7 var(--exam);print-color-adjust:exact}#print.mid{font-size:14pt}#print.big{font-size:16pt}
+#print h1{font-size:1.3em;text-align:center;margin:0;line-height:1.5}#print h1.t2{font-size:1.2em}#print .who{font-size:12pt;text-align:center;margin:8pt 0 0;white-space:nowrap}#print .tot{font-size:10.5pt;text-align:right;border-bottom:1px solid #000;margin:4pt 0 10pt}
+#print h2{font-size:1.1em;margin:14pt 0 6pt;break-after:avoid}#print h3{font-size:1em;margin:10pt 0 4pt;break-after:avoid}
+#print .pq{break-inside:avoid;margin-bottom:8pt}#print .ps{padding-left:1.9em;text-indent:-1.9em;white-space:pre-wrap}#print .ps *{text-indent:0}#print .po{display:grid;gap:1pt 10pt;padding-left:1.9em}#print .pm{display:grid;grid-template-columns:1fr 1fr;gap:12pt;padding-left:1.9em}#print .pm .po{padding:0}
+#print .pp{border:1px solid #555;padding:6pt 10pt;margin:4pt 0 8pt;white-space:pre-wrap}#print .fig{overflow:visible;margin:6pt 0}#print .fig>*{margin:0 auto;max-width:110mm}#print .dt{font-size:1em}#print .vt{font-size:1.15em}
+#print .pt{font-size:10.5pt;color:#444;padding-left:2.7em;line-height:1.5}#print .pt p{margin:2pt 0}#print .pt b,#print .red{color:#c00000}#print .zc.u{background:none}#print .pv{display:grid;grid-template-columns:repeat(3,1fr);gap:10pt}#print .pv .pt{padding-left:0}
+#print .wl i,#print .blank i{display:block;height:24pt;margin-left:1.9em}#print .wl i{border-bottom:1px solid #999}}

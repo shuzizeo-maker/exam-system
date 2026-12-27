@@ -1,5 +1,6 @@
 import {normalizeMath,badFormulas,splitMath} from './math.js';
 import {evaluate,valueOf,close} from './calc.js';
+import {plain,dropOrphans} from './zhuyin.js';
 import {normalizeFigure,figureProblems} from './figure.js';
 import {verticalAnswer,verticalExplanation,verticalStem,solutions} from './vertical.js';
 export const STAGES={國小:['一年級','二年級','三年級','四年級','五年級','六年級'],國中:['七年級','八年級','九年級'],高中:['高一','高二','高三']};
@@ -31,7 +32,7 @@ export function shortage(rows,questions){
 }
 
 // 移除 Word (XML) 不接受的控制字元
-const clean=v=>normalizeMath(String(v??'')).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/\r\n?/g,'\n').trim();
+const clean=v=>dropOrphans(normalizeMath(String(v??''))).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/\r\n?/g,'\n').trim();
 const stripLabel=(s,i)=>{const m=clean(s).match(/^[(（]?\s*([A-LＡ-Ｌ])\s*[)）.、．:：]\s*([\s\S]*)$/);
   return m&&m[1].normalize('NFKC')===LETTERS[i]&&m[2]?m[2]:clean(s)};
 const letters=s=>{const t=String(s).normalize('NFKC').toUpperCase().trim();
@@ -46,7 +47,7 @@ export function normalizeAnswer(type,answer,options=[]){
     return a;
   }
   if(type==='single'||type==='multi'){
-    const i=options.indexOf(a);if(i>=0&&!letters(a).length)return LETTERS[i];
+    const i=options.findIndex(o=>plain(o)===a);if(i>=0&&!letters(a).length)return LETTERS[i];
     const l=letters(a);return l.length?l.join(','):a;
   }
   return a;
@@ -57,7 +58,7 @@ export function normalizeQuestion(raw,type=raw.type){
   const options=(raw.options||[]).map(stripLabel).filter(Boolean);
   const q={id:raw.id||newId(),type,stem:clean(raw.stem),options:['single','multi','match'].includes(type)?options:[],
     answer:normalizeAnswer(type,raw.answer,options),explanation:clean(raw.explanation),focus:clean(raw.focus),
-    bloom:clean(raw.bloom),figure:normalizeFigure(raw.figure),calc:clean(raw.calc),difficulty:clean(raw.difficulty),points:Math.max(0,+raw.points||0),review:raw.review||null};
+    bloom:clean(raw.bloom),figure:normalizeFigure(raw.figure),calc:clean(raw.calc),nozy:String(raw.nozy||''),hard:String(raw.hard||''),zyDone:!!raw.zyDone,difficulty:clean(raw.difficulty),points:Math.max(0,+raw.points||0),review:raw.review||null};
   if(type==='match')q.left=(raw.left||[]).map(clean).filter(Boolean);
   if(type==='short')q.rubric=(raw.rubric||[]).map(r=>({points:+r.points||0,desc:clean(r.desc)})).filter(r=>r.desc);
   if(type==='group'){q.passage=clean(raw.passage);q.sub=(raw.sub||[]).map(s=>normalizeQuestion(s,s.type==='group'?'short':s.type))}
@@ -77,7 +78,7 @@ export function structureProblems(q){
   if(!q.stem)p.push('沒有題目內容');
   if(q.type==='single'||q.type==='multi'){
     if(q.options.length<2)p.push('選項少於兩個');
-    if(new Set(q.options).size<q.options.length)p.push('有重複的選項');
+    if(new Set(q.options.map(plain)).size<q.options.length)p.push('有重複的選項');
     if(q.answer){const l=letters(q.answer);
       if(!l.length||l.some(x=>LETTERS.indexOf(x)>=q.options.length))p.push('答案不在選項中');
       else if(q.type==='single'&&l.length>1)p.push('單選題卻有多個答案');}

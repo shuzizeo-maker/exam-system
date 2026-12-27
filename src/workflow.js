@@ -1,8 +1,9 @@
 import {typeName,normalizeQuestion,structureProblems,mathProblems,sameAnswer,flatten,shortage} from './model.js';
-import {generateParts,solveParts,reviewParts,splitParts,schemas,hasMaterial} from './prompts.js';
+import {generateParts,solveParts,reviewParts,splitParts,zhuyinParts,schemas,hasMaterial} from './prompts.js';
+import {tokens,setReading,plain,canonical} from './zhuyin.js';import {splitMath} from './math.js';
 const BATCH=8;
 const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
-const label=q=>q.type==='vertical'?`${q.figure?.a} ${q.figure?.op} ${q.figure?.b}`:q.stem.slice(0,80);
+const label=q=>q.type==='vertical'?`${q.figure?.a} ${q.figure?.op} ${q.figure?.b}`:plain(q.stem).slice(0,80);
 const stems=qs=>flatten(qs).map(x=>label(x.q)).filter(Boolean);
 const sortByRows=(qs,rows)=>{const o=rows.map(r=>r.type),at=q=>{const i=o.indexOf(q.type);return i<0?99:i};return[...qs].sort((a,b)=>at(a)-at(b))};
 
@@ -88,3 +89,29 @@ export async function reviewQuestions({questions,config,ai,onQuestions=()=>{},on
 }
 export const verdictOf=q=>{if(q.type!=='group')return q.review?(q.review.stale?'stale':q.review.verdict):'none';
   const v=q.sub.map(verdictOf);return['redo','incomplete','stale','revise','none','pass'].find(x=>v.includes(x))||'none'};
+
+// ── 注音
+// 題目中會標注音的文字欄位；公式不標
+function fields(q){const f=[['stem',null]];if(q.type==='group')f.push(['passage',null]);(q.options||[]).forEach((_,i)=>f.push(['options',i]));(q.left||[]).forEach((_,i)=>f.push(['left',i]));
+  return f.map(([k,i])=>({get:()=>i==null?q[k]:q[k][i],set:v=>{if(i==null)q[k]=v;else q[k][i]=v}})).filter(x=>x.get())}
+const zyOptions=(q,c)=>({mode:'all',sandhi:c.sandhi!==false,nozy:q.nozy,hard:q.hard});
+const holders=qs=>qs.filter(q=>q.type!=='vertical').flatMap(q=>q.type==='group'?[q,...q.sub]:[q]);
+export const mapText=(text,fn)=>splitMath(text).map((p,i)=>p.tex!=null?`$${p.tex}$`:fn(p.text,i)).join('');
+const undecided=(q,c)=>fields(q).flatMap(f=>{const out=[];splitMath(f.get()).forEach((p,part)=>{if(p.tex==null)tokens(p.text,zyOptions(q,c)).forEach((t,i,all)=>{if(t.state==='unsure')out.push({f,part,i:t.i,c:t.c,list:t.list,context:all.slice(Math.max(0,i-6),i).map(x=>x.c).join('')+`【${t.c}】`+all.slice(i+1,i+7).map(x=>x.c).join('')})})});return out});
+export const unsure=(qs,c)=>c.zhuyin==='none'?0:holders(qs).reduce((n,q)=>n+undecided(q,c).filter(u=>!q.nozy.includes(u.c)&&(c.zhuyin==='all'||q.hard.includes(u.c))).length,0);
+export const needsReadings=(qs,c)=>c.zhuyin&&c.zhuyin!=='none'?holders(qs).filter(q=>!q.zyDone).length:0;
+export async function addReadings({questions,config,ai,onQuestions=()=>{},onProgress=()=>{}}){
+  const out=structuredClone(questions),todo=holders(out).filter(q=>!q.zyDone);let done=0;
+  for(const group of chunk(todo,BATCH)){
+    onProgress(`正在標注音，已完成 ${done}／${todo.length} 題`);let n=0;
+    const blocks=group.map((q,i)=>({id:`Q${i+1}`,q,texts:fields(q).map(f=>plain(f.get())),answer:q.answer||'',items:undecided(q,config).map(u=>({...u,n:++n}))}));
+    const r=await ai({task:'zhuyin',ids:blocks.map(b=>b.id),items:blocks.flatMap(b=>b.items.map(({n,c})=>({n,c}))),schema:schemas.zhuyin,parts:zhuyinParts({config,blocks})});
+    const by=new Map((r.questions||[]).map(x=>[x.id,x]));
+    for(const b of blocks){const x=by.get(b.id);if(!x)continue;const got=new Map((x.readings||[]).map(y=>[y.n,canonical(y.reading)]));
+      for(const u of b.items){const want=got.get(u.n);if(want&&u.list.includes(want))u.f.set(mapText(u.f.get(),(t,part)=>part===u.part?setReading(t,u.c,u.i,want):t))}
+      const han=a=>[...new Set((a||[]).join('').match(/[\u4e00-\u9fff]/g)||[])].join('');
+      b.q.nozy=han([b.q.nozy,...(x.hide||[])]);b.q.hard=han([b.q.hard,...(x.hard||[])]);b.q.zyDone=true}
+    done+=group.length;onQuestions(structuredClone(out));
+  }
+  return out;
+}

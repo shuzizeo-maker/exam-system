@@ -1,5 +1,6 @@
 import {TYPES,LETTERS,typeName,usesMath} from './model.js';
 import {figureText} from './figure.js';
+import {plain,isYoung} from './zhuyin.js';
 const S={type:'STRING'},B={type:'BOOLEAN'},N={type:'NUMBER'},arr=items=>({type:'ARRAY',items}),obj=(properties,required=Object.keys(properties))=>({type:'OBJECT',properties,required});
 const oneOf=(...e)=>({type:'STRING',enum:e});
 const baseFields={stem:S,answer:S,explanation:S,focus:S,bloom:oneOf('記憶','理解','應用','分析','評鑑','創造'),difficulty:oneOf('易','中','難')};
@@ -37,6 +38,7 @@ export const schemas={
   solve:obj({answers:arr(obj({id:S,answer:S}))}),
   review:obj({reviews:arr(obj({id:S,answerCorrect:oneOf('yes','no','unsure'),multipleCorrect:B,outOfScope:B,sameMeaning:B,
     issues:arr(obj({category:oneOf('內容','題意','選項','用字','公平性','出處','科目專業','其他'),message:S})),suggestion:S}))}),
+  zhuyin:obj({questions:arr(obj({id:S,readings:arr(obj({n:{type:'INTEGER'},reading:S})),hide:arr(S),hard:arr(S)}))}),
   split:obj({questions:arr(obj({type:oneOf(...Object.keys(TYPES)),stem:S,options:arr(S),left:arr(S),passage:S,answer:S,explanation:S,points:N,
     sub:arr(obj({type:oneOf('single','multi','tf','fill','short'),stem:S,options:arr(S),answer:S,explanation:S,points:N},['type','stem','answer']))},['type','stem','answer'])),}),
 };
@@ -78,16 +80,17 @@ export function generateParts({config:c,row,avoid=[],feedback}){
     hasMaterial(c)?'只能考教材裡有的內容。教材沒有提到的事實不要考。':'沒有提供教材，請依該年級一般課程範圍命題，避免冷僻內容。',
     '認知層次要分散，不要全部都是記憶題。誘答選項要對應學生常見的錯誤。內容不可有性別、族群或地區偏見。',
     '用字符合學生年級程度。每題都要有答案、詳解（說明為什麼對、其他為什麼錯）與考查重點。題幹不可洩漏答案。詳解提到選項時請寫選項內容。'].filter(Boolean);
+  if(isYoung(c))lines.push(`這是${c.grade}學生：每句最好在 15 個字以內，一句只說一件事；使用該年級學過的常用字與生活情境，避免成語、雙重否定和抽象詞。題目文字不要自行加注音，只有考注音的題目才直接使用注音符號。`);
   if(c.extra?.trim())lines.push(`老師的其他要求：${c.extra}`);
   if(avoid.length)lines.push('以下題目已經有了，請考不同的重點：\n'+avoid.map(s=>'- '+s).join('\n'));
   if(feedback)lines.push('這是要取代一題被退回的題目，請避免同樣問題。被退原因：'+feedback);
   return[...materialParts(c),{text:lines.join('\n')}];
 }
 const images=items=>items.flatMap(({id,q,parent})=>[parent?.figure,q.figure].filter(f=>f?.kind==='image').flatMap(f=>[{text:`〈${id}〉的附圖：`},{inlineData:{mimeType:f.dataUrl.slice(5,f.dataUrl.indexOf(';')),data:f.dataUrl.split(',')[1]}}]));
-const show=(items,withAnswer)=>items.map(({id,q,passage,parent,blind})=>[`〈${id}〉${TYPES[q.type].name}`,passage&&`共用文章：${passage}`,figureText(parent?.figure),`題目：${q.stem}`,figureText(q.figure),
+const show=(items,withAnswer)=>plain(items.map(({id,q,passage,parent,blind})=>[`〈${id}〉${TYPES[q.type].name}`,passage&&`共用文章：${passage}`,figureText(parent?.figure),`題目：${q.stem}`,figureText(q.figure),
   q.left?.length&&'左欄：'+q.left.map((x,i)=>`${i+1}. ${x}`).join('　'),q.options.length&&'選項：'+q.options.map((x,i)=>`(${LETTERS[i]}) ${x}`).join('　'),
   withAnswer&&`原答案：${q.answer||'（未提供）'}`,withAnswer&&q.explanation&&`原詳解：${q.explanation}`,withAnswer&&q.rubric?.length&&'評分規準：'+q.rubric.map(r=>`${r.points}分 ${r.desc}`).join('；'),
-  withAnswer&&`另一位老師的作答：${blind||'（無）'}`].filter(Boolean).join('\n')).join('\n\n');
+  withAnswer&&`另一位老師的作答：${blind||'（無）'}`].filter(Boolean).join('\n')).join('\n\n'));
 export const solveParts=({config:c,items})=>[...materialParts(c),...images(items),{text:`你是${who(c)}教師。請獨立作答下列每一題，不要猜測命題者的意圖。
 answers 每題一筆，id 照抄〈〉內的代號。選擇題只寫英文字母；若有兩個以上選項都合理，全部列出並以逗號分隔（單選題也一樣）；都不對時寫「無」。是非題寫「○」或「✕」。填充題多格以「；」分隔。配合題寫「1-C；2-A」。簡答題寫簡要答案。
 
@@ -100,6 +103,7 @@ export const reviewParts=({config:c,items})=>[...materialParts(c),...images(item
 - issues：題意不清、洩漏答案、選項長度懸殊、誘答不合理、用字超過年級程度、偏見等具體問題。沒有問題就給空陣列，不要硬找。
 - suggestion：有問題時寫出具體的修改方式，沒有就留空字串。
 ${subj(REVIEW_RULES,c.subject)}
+${isYoung(c)?'這是低年級試題，加查：是否有超過該年級的難字、過長或太繞的句子，以「用字」類別列出。':''}
 用繁體中文，簡短清楚。
 
 `+show(items,true)}];
@@ -111,3 +115,10 @@ export const splitParts=({config:c,source})=>[{text:'【考題開始】\n'+(sour
 - 填充空格統一寫成「________」。
 - 原卷有附答案才填 answer，沒有就填空字串，不可自行作答。
 - 原卷有寫配分才填 points，沒有就填 0。分數、根號、次方等公式用 LaTeX 並在前後各加一個 $，例如 $\\frac{3}{4}$，JSON 裡反斜線寫兩個。題目需要看圖時，在題目最後加「（原題附圖）」。`}];
+
+export const zhuyinParts=({config:c,blocks})=>[{text:`你是臺灣${c.stage}${c.grade}教師，請依教育部國語辭典與審訂音，為題目中的多音字選出正確讀音。questions 每題一筆，id 照抄〈〉內的代號。
+- readings：每個編號都要回答，reading 只能從該字的候選讀音中照抄一個。連接詞「和」讀ㄏㄢˋ；疊字稱呼（如媽媽）的第二字讀輕聲；結構助詞「得」「地」「的」讀輕聲。
+- hide：若標上注音會直接洩漏答案（例如考某個字的讀音、選出同音字），列出不該標注音的字；沒有就給空陣列。
+- hard：列出對${c.grade}學生可能還沒學過的難字，一個字一筆；沒有就給空陣列。
+
+`+blocks.map(b=>`〈${b.id}〉\n${b.texts.join('\n')}${b.answer?`\n（答案：${b.answer}）`:''}\n${b.items.map(i=>`${i.n}. ${i.context}：${i.list.join('｜')}`).join('\n')||'（沒有要選的字）'}`).join('\n\n')}];

@@ -3,21 +3,30 @@ import JSZip from 'jszip';
 import {typeName,LETTERS,paperPoints,answerText} from './model.js';
 import {splitMath,toOmml,plainMath} from './math.js';
 import {drawFigure,isDrawn} from './figure.js';import {verticalCells} from './vertical.js';
+import {tokens,plain,isYoung} from './zhuyin.js';
 const FONT={ascii:'Times New Roman',hAnsi:'Times New Roman',eastAsia:'標楷體',cs:'Times New Roman'};
-const run=(t,o={})=>new D.TextRun({text:t,size:24,font:FONT,...o});
+export const ZY_FONT='Bpmf Zihi Kai Std';
+const ZFONT={ascii:'Times New Roman',hAnsi:'Times New Roman',eastAsia:ZY_FONT,cs:'Times New Roman',hint:'eastAsia'};
+let base=24,zy={mode:'none'};// 本次產生的字級與注音設定
+const run=(t,o={})=>new D.TextRun({text:plain(t),size:base,font:FONT,...o});
+// 將文字分成要標與不標注音的片段；標注音的字後面接讀音代碼
+const zruns=(t,o={},q)=>{if(zy.mode==='none'||!t)return[run(t,o)];
+  const out=[];for(const k of tokens(t,{...zy,nozy:q?.nozy,hard:q?.hard})){const on=!!k.show,s=on&&k.index?k.c+String.fromCodePoint(0xE01E0+k.index):k.c;out.at(-1)?.on===on?out.at(-1).s+=s:out.push({on,s})}
+  return out.map(({on,s},i)=>{const p={size:base,...o,...(i&&{break:undefined})};return new D.TextRun({text:s,font:on?ZFONT:FONT,...p})})};
 // 公式先放記號，產生文件後再換成 Word 方程式
 let formulas=[];
-const runs=(s,o={})=>splitMath(s).flatMap(p=>{
-  if(p.tex==null)return p.text.split('\n').map((t,i)=>run(t,{...o,...(i&&{break:1})}));
-  try{const base=o.size||24;formulas.push(toOmml(p.tex,/frac/.test(p.tex)?Math.round(base*1.2):base));return[run(`\uE000${formulas.length-1}\uE001`)]}catch{return[run(p.tex,o)]}});
+const runs=(s,o={},q)=>splitMath(s).flatMap(p=>{
+  if(p.tex==null)return p.text.split('\n').flatMap((t,i)=>q?zruns(t,{...o,...(i&&{break:1})},q):[run(t,{...o,...(i&&{break:1})})]);
+  try{const size=o.size||base;formulas.push(toOmml(p.tex,/frac/.test(p.tex)?Math.round(size*1.2):size));return[run(`\uE000${formulas.length-1}\uE001`)]}catch{return[run(p.tex,o)]}});
 const P=(children,o={})=>new D.Paragraph({...o,spacing:{after:80,line:340,...o.spacing,lineRule:D.LineRuleType.AUTO},children:[].concat(children)});
 const NUM='一二三四五六七八九十';
 const HANG=480;
-const width=s=>[...plainMath(s)].reduce((n,c)=>n+(c.charCodeAt(0)>255?2:1),0);
+// 文字寬度（twips），注音字寬為 1.5 字
+const width=(s,q)=>tokens(plainMath(plain(s)),{...zy,nozy:q?.nozy,hard:q?.hard}).reduce((n,t)=>n+base*(t.c.charCodeAt(0)>255?t.show?15:10:5),0);
 function options(q){
-  const texts=q.options.map((o,i)=>`(${LETTERS[i]}) ${o}`),m=Math.max(...texts.map(width));
-  const per=m<=17?4:m<=36?2:1,rows=[];
-  for(let i=0;i<texts.length;i+=per){const kids=[];texts.slice(i,i+per).forEach((t,j)=>{if(j)kids.push(run('\t'));kids.push(...runs(t))});
+  const texts=q.options.map((o,i)=>`(${LETTERS[i]}) ${o}`),m=Math.max(...texts.map(t=>width(t,q)));
+  const per=m<=2100?4:m<=4350?2:1,rows=[];
+  for(let i=0;i<texts.length;i+=per){const kids=[];texts.slice(i,i+per).forEach((t,j)=>{if(j)kids.push(run('\t'));kids.push(...runs(t,{},q))});
     rows.push(P(kids,{indent:{left:HANG},keepLines:true,keepNext:i+per<texts.length,tabStops:Array.from({length:per-1},(_,k)=>({type:D.TabStopType.LEFT,position:HANG+Math.round(9000/per)*(k+1)}))}))}
   return rows;
 }
@@ -39,10 +48,10 @@ function figure(f){
 function block(q,no,{teacher,showPoints,blankSpace}){
   const out=[],bracket=['tf','single','multi'].includes(q.type);
   const mark=bracket?(teacher?[run('（'),run(` ${q.answer||'　'} `,{bold:true,color:'C00000'}),run('）')]:[run('（　　）')]):[];
-  out.push(P([...mark,run(`${no}. `),...runs(q.stem),...(showPoints?[run(`（${q.points} 分）`)]:[])],{indent:{left:HANG,hanging:HANG},keepLines:true,keepNext:!!(q.options.length||q.figure)}));
+  out.push(P([...mark,run(`${no}. `),...runs(q.stem,{},q),...(showPoints?[run(`（${q.points} 分）`)]:[])],{indent:{left:HANG,hanging:HANG},keepLines:true,keepNext:!!(q.options.length||q.figure)}));
   out.push(...figure(q.figure));
   if(q.type==='match'){
-    const n=Math.max(q.left.length,q.options.length),cell=(t,w)=>new D.TableCell({width:{size:w,type:D.WidthType.DXA},margins:{top:50,bottom:50,left:100,right:100},children:[P(runs(t),{spacing:{after:0}})]});
+    const n=Math.max(q.left.length,q.options.length),cell=(t,w)=>new D.TableCell({width:{size:w,type:D.WidthType.DXA},margins:{top:50,bottom:50,left:100,right:100},children:[P(runs(t,{},q),{spacing:{after:0}})]});
     out.push(new D.Table({width:{size:9000,type:D.WidthType.DXA},columnWidths:[4500,4500],indent:{size:HANG,type:D.WidthType.DXA},rows:Array.from({length:n},(_,i)=>new D.TableRow({cantSplit:true,children:[cell(q.left[i]?`（　　）${i+1}. ${q.left[i]}`:'',4500),cell(q.options[i]?`(${LETTERS[i]}) ${q.options[i]}`:'',4500)]}))}),P([]));
   }else if(q.options.length)out.push(...options(q));
   if(!teacher){if(q.type==='short')for(let i=0;i<4;i++)out.push(P([],{indent:{left:HANG},spacing:{before:260,after:0},...(!blankSpace&&{border:Object.fromEntries(['between','bottom'].map(k=>[k,{style:D.BorderStyle.SINGLE,size:4,color:'999999',space:1}]))})}));if(q.type==='short')out.push(P([]));return out}
@@ -59,24 +68,26 @@ async function load(questions,rasterize){const m=new Map;
     else if(isDrawn(f)){const d=drawFigure(f);m.set(f,{type:'png',data:await rasterize(d),width:d.width,height:d.height})}}
   return m}
 export async function makeWord({questions,meta,teacher,type='blob',rasterize}){
-  const loaded=await load(questions,rasterize);pictures=loaded;formulas=[];// 以下到產生文件前都是同步執行
-  const kids=[P(run(meta.school||'',{bold:true,size:32}),{alignment:D.AlignmentType.CENTER}),
-    P(run(`${meta.grade}${meta.subject}　${meta.title}${teacher?'（教師卷）':''}`,{bold:true,size:30}),{alignment:D.AlignmentType.CENTER})];
-  if(!teacher)kids.push(P(run('____年____班　座號：______　姓名：______________　得分：________'),{alignment:D.AlignmentType.CENTER,spacing:{before:120}}));
+  const loaded=await load(questions,rasterize);pictures=loaded;formulas=[];zy=meta.zhuyin||{mode:'none'};base=isYoung(meta)?(meta.grade==='三年級'?28:32):24;// 以下到產生文件前都是同步執行
+  const kids=[P(run(meta.school||'',{bold:true,size:base+8}),{alignment:D.AlignmentType.CENTER}),
+    P(run(`${meta.grade}${meta.subject}　${meta.title}${teacher?'（教師卷）':''}`,{bold:true,size:base+6}),{alignment:D.AlignmentType.CENTER})];
+  if(!teacher)kids.push(P(run('____年____班　座號：______　姓名：______________　得分：________',{size:24}),{alignment:D.AlignmentType.CENTER,spacing:{before:120}}));
   kids.push(P(run(`共 ${paperPoints(questions)} 分`,{size:21}),{alignment:D.AlignmentType.RIGHT,spacing:{after:160},border:{bottom:{style:D.BorderStyle.SINGLE,size:8,color:'000000',space:4}}}));
+  // 標題與說明只在「全部注音」時標
+  const head=(t,o)=>zy.mode==='all'?zruns(t,o):run(t,o);
   const sections=[];questions.forEach(q=>{const s=sections.at(-1);s?.type===q.type?s.qs.push(q):sections.push({type:q.type,qs:[q]})});
   sections.forEach(({type:t,qs},si)=>{
     const leaf=t==='group'?qs.flatMap(q=>q.sub):qs,same=leaf.every(q=>q.points===leaf[0].points)&&leaf[0]?.points>0,sum=paperPoints(qs);
-    kids.push(P(run(`${NUM[si]||si+1}、${typeName(t,meta.subject)}`+(same?`（每${t==='group'?'小':''}題 ${leaf[0].points} 分，共 ${sum} 分）`:sum?`（共 ${sum} 分）`:''),{bold:true,size:26}),{spacing:{before:240,after:120},keepNext:true}));
+    kids.push(P(head(`${NUM[si]||si+1}、${typeName(t,meta.subject)}`+(same?`（每${t==='group'?'小':''}題 ${leaf[0].points} 分，共 ${sum} 分）`:sum?`（共 ${sum} 分）`:''),{bold:true,size:base+2}),{spacing:{before:240,after:120},keepNext:true}));
     let no=0;const opt={teacher,showPoints:!same&&sum>0,blankSpace:meta.subject==='數學'};
-    if(t==='vertical'){if(qs.some(q=>q.figure?.style==='digits'))kids.push(P(run(qs.every(q=>q.figure?.style==='digits')?'在 □ 中填入正確的數字。':'用直式計算；有 □ 的，在 □ 中填入正確的數字。'),{keepNext:true}));kids.push(...verticals(qs,1,opt));return}
+    if(t==='vertical'){if(qs.some(q=>q.figure?.style==='digits'))kids.push(P(head(qs.every(q=>q.figure?.style==='digits')?'在 □ 中填入正確的數字。':'用直式計算；有 □ 的，在 □ 中填入正確的數字。'),{keepNext:true}));kids.push(...verticals(qs,1,opt));return}
     qs.forEach((q,gi)=>{
       if(t!=='group')return kids.push(...block(q,++no,opt));
       const from=no+1,to=no+q.sub.length;
-      kids.push(P(run(`▲閱讀下文，回答第 ${from}${to>from?`–${to}`:''} 題：`,{bold:true}),{keepNext:true,spacing:{before:gi?200:0,after:80}}));
-      if(q.stem)kids.push(P(runs(q.stem)));
+      kids.push(P(head(`▲閱讀下文，回答第 ${from}${to>from?`–${to}`:''} 題：`,{bold:true}),{keepNext:true,spacing:{before:gi?200:0,after:80}}));
+      if(q.stem)kids.push(P(runs(q.stem,{},q)));
       const b={style:D.BorderStyle.SINGLE,size:6,color:'666666',space:6};
-      kids.push(P(runs(q.passage),{border:{top:b,bottom:b,left:b,right:b},indent:{left:140,right:140},spacing:{after:200,line:360}}));
+      kids.push(P(runs(q.passage,{},q),{border:{top:b,bottom:b,left:b,right:b},indent:{left:140,right:140},spacing:{after:200,line:360}}));
       kids.push(...figure(q.figure));
       q.sub.forEach(s=>kids.push(...block(s,++no,opt)));
     });
