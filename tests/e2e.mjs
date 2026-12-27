@@ -48,7 +48,7 @@ slow=true;await p.locator('article').first().getByRole('button',{name:'重新審
 // 重新出一份：立刻復原
 await p.getByRole('button',{name:'重新出一份'}).click();await p.locator('.busy').waitFor({state:'detached'});await p.getByRole('button',{name:'復原'}).click();await p.waitForTimeout(100);assert.ok((await p.locator('article').nth(1).innerText()).includes('躲避軍隊'),'復原舊卷');
 // 審現成考題
-await p.getByRole('button',{name:'審現成考題'}).click();await p.getByLabel('考題內容').fill('1. 1+1=? (1)1 (2)2');await p.getByRole('button',{name:'拆解考題'}).click();await p.getByText('請先確認題目拆得正確').waitFor();await p.getByRole('button',{name:'審全部題目'}).click();await p.getByText('原題沒有附答案').waitFor();await shot('5-split');
+await p.getByRole('button',{name:'審考題'}).click();await p.getByLabel('考題內容').fill('1. 1+1=? (1)1 (2)2');await p.getByRole('button',{name:'拆解考題'}).click();await p.getByText('請先確認題目拆得正確').waitFor();await p.getByRole('button',{name:'審全部題目'}).click();await p.getByText('原題沒有附答案').waitFor();await shot('5-split');
 // 開啟專案檔
 await p.locator('input[accept=".json"]').setInputFiles(path.join(out,'project.json'));await p.getByText('已開啟專案檔').waitFor();assert.equal(await p.locator('article').count(),5);
 await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'手機不可橫向捲動');await shot('6-mobile');

@@ -1,5 +1,6 @@
 import {typeName,answerText,paperPoints,LETTERS} from './model.js';
 import {rich,figureView,el} from './editor.js';
+import {verticalLabel} from './vertical.js';
 import {isYoung} from './zhuyin.js';
 import {scriptText} from './listen.js';import {listenNote} from './word.js';
 const NUM='一二三四五六七八九十';
@@ -17,7 +18,7 @@ export function printView({questions,meta,teacher}){
   sections.forEach(({type:t,qs},si)=>{const leaf=t==='group'?qs.flatMap(q=>q.sub):qs,same=leaf.every(q=>q.points===leaf[0].points)&&leaf[0]?.points>0,sum=paperPoints(qs),pts=!same&&sum>0;let no=0;
     out.push(el('h2',{},head(`${NUM[si]||si+1}、${typeName(t,meta.subject)}`+(same?`（每${t==='group'?'小':''}題 ${leaf[0].points} 分，共 ${sum} 分）`:sum?`（共 ${sum} 分）`:''))));
     if(t==='vertical'){if(qs.some(q=>q.figure?.style==='digits'))out.push(el('p',{},head(qs.every(q=>q.figure?.style==='digits')?'在 □ 中填入正確的數字。':'用直式計算；有 □ 的，在 □ 中填入正確的數字。')));
-      out.push(el('div',{class:'pv'},qs.map(q=>el('div',{class:'pq'},`${++no}. `,q.figure?.style==='digits'?'':`${q.figure?.a} ${q.figure?.op} ${q.figure?.b}`,pts&&`（${q.points} 分）`,figureView(q.figure,teacher),teacher&&el('div',{class:'pt'},`答案：${q.answer}`)))));return}
+      out.push(el('div',{class:'pv'},qs.map(q=>el('div',{class:'pq'},`${++no}. `,q.figure?.style==='digits'?'':q.figure?verticalLabel(q.figure):'',pts&&`（${q.points} 分）`,figureView(q.figure,teacher),teacher&&el('div',{class:'pt'},`答案：${q.answer}`)))));return}
     if(t==='listen')out.push(el('p',{},listenNote(meta)));
     qs.forEach(q=>{if(t!=='group')return out.push(item(q,++no,pts));const a=no+1,b=no+q.sub.length;
       out.push(el('h3',{},head(`▲閱讀下文，回答第 ${a}${b>a?`–${b}`:''} 題：`)),q.stem&&el('div',{class:'ps'},rich(q.stem,null,z(q))),el('div',{class:'pp'},rich(q.passage,null,z(q))),figureView(q.figure),...q.sub.map(s=>item(s,++no,pts)))})});

@@ -14,7 +14,7 @@ header{background:var(--board);color:#fff;padding:12px 24px;display:flex;gap:10p
 header button{background:transparent;color:#fff;border-color:#ffffff80}header button:hover:not(:disabled){background:#ffffff1f;border-color:#fff}
 .wrap{display:grid;grid-template-columns:400px minmax(0,1fr);gap:24px;max-width:1360px;margin:0 auto;padding:24px;align-items:start}
 .panel{background:var(--tint);border:1px solid var(--line);border-radius:10px;padding:18px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;margin-bottom:18px;border:1px solid var(--board);border-radius:8px;overflow:hidden}.tabs button{border:0;border-radius:0;background:#fff}.tabs [aria-pressed=true]{background:var(--board);color:#fff;font-weight:600}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:18px;border:1px solid var(--board);border-radius:8px;overflow:hidden}.tabs button{border:0;border-radius:0;background:#fff}.tabs [aria-pressed=true]{background:var(--board);color:#fff;font-weight:600}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .rows{display:grid;gap:8px}.row{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr 32px;gap:8px;align-items:end}.row.g{grid-template-columns:minmax(0,1.4fr) .8fr .8fr .8fr 32px}
 .row small{display:block;font-size:13px;color:var(--soft)}.row input,.row select{padding:7px 6px}.row button{padding:6px 0;border:0;background:none;color:var(--red);font-size:20px;line-height:1.4}
@@ -62,3 +62,6 @@ dialog{border:0;border-radius:12px;padding:24px;width:min(560px,94vw);color:var(
 #print .wl i,#print .blank i{display:block;height:24pt;margin-left:1.9em}#print .wl i{border-bottom:1px solid #999}}
 .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
 .script{border-left:3px solid var(--board);padding:2px 0 2px 14px;margin:4px 0 10px 1.6em}.script p{margin:0 0 2px}.script .bar{margin:8px 0 0}.lis{background:#eef5f0;border-color:#9bb5a6}
+header .help{color:#fff;padding:7px 4px;text-underline-offset:3px}
+.vt td{position:relative}.vt .dp{position:absolute;right:-3px;bottom:1px;font-style:normal;font-weight:700;font-size:1.15em;line-height:1.3}.vt .dp.x{color:#888}.vt .dp.x:after{content:"";position:absolute;left:-3px;bottom:9px;width:12px;border-top:2px solid var(--red);transform:rotate(-55deg)}
+.tabs button{padding:8px 4px}.units{border:1px solid #9aaaa2;border-radius:6px;background:#fff;padding:8px 10px;margin-bottom:14px}.units summary{cursor:pointer}.units .check{margin:8px 0 0}details.note ul{margin:6px 0 0;padding-left:1.2em;font-size:14px}

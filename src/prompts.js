@@ -25,7 +25,7 @@ const figureRule=c=>{const k=FIG_KINDS(c);return k.length?'圖表 figure：確�
 const mathRule=c=>usesMath(c.subject)?'公式寫法：分數、根號、次方、算式、代數式與化學式用 LaTeX，前後各加一個 $，例如 $\\frac{3}{4}$、$x^2$；JSON 字串裡的反斜線要寫成兩個。單純的整數或單位不必用公式。金額寫「50 元」，不可用 $ 代表金額。'+(c.stage==='國小'?'乘除用 \\times、\\div，單位用中文（公分、公斤），帶分數寫成 $1\\frac{2}{5}$，不使用負數或未知數 x（除非教材有教）。':'')+(c.subject==='數學'?'':'化學式寫成 $\\mathrm{H_2O}$，單位用正體並與數字留空格。'):'';
 const SCRIPT=arr(obj({speaker:oneOf('M','W'),text:S}));
 function questionSchema(type,c){
-  if(type==='vertical')return obj({a:{type:'INTEGER'},b:{type:'INTEGER'},op:oneOf('+','−','×','÷')});
+  if(type==='vertical')return obj({a:N,b:N,op:oneOf('+','−','×','÷'),places:{type:'INTEGER'}});
   const kinds=FIG_KINDS(c),base={...baseFields,...(c?.subject==='數學'&&{calc:S})};
   const fig=kinds.length?{figure:figureSchema(kinds)}:{};
   if(type==='group')return obj({passage:S,...fig,sub:arr(obj({type:oneOf('single','multi','tf','fill','short'),...base,options:arr(S),rubric},['type',...Object.keys(base)]))});
@@ -53,7 +53,7 @@ const TYPE_RULES={
   match:'stem 是作答說明。left 是左欄項目（4 到 6 個），options 是右欄項目，可比左欄多 1 到 2 個，都不要加編號。answer 寫成「1-C；2-A」。',
   short:'answer 寫參考答案。rubric 是評分規準，各級分數由高到低，最高分等於該題配分。',
   listen:'script 是聽力稿，全部用英文；speaker 只有 M（男）和 W（女），最多兩人，text 是要念的一句或幾句話，不要寫動作或音效說明。數字、時間、縮寫要寫成容易正確念出的形式。學生只看得到選項，聽力稿與提問都不會印出，所以必須聽懂才能作答。options 用英文，不要加英文字母，長度相近。answer 只寫一個英文字母，並平均分散。explanation 用中文。',
-  vertical:'只要給兩個整數 a、b 與運算符號 op。數字的位數與進退位要符合單元與年級。除法的 a 是被除數、b 是除數；減法 a 要大於 b。各題的數字不可重複。',
+  vertical:'只要給兩個正數 a、b 與運算符號 op，可以是整數或小數（最多三位小數），由單元與年級決定；單元是小數時一定要用小數。位數與進退位要符合程度。places 只用於除法，是商要算到小數第幾位（0 到 3）：求整數商與餘數時填 0，除到小數時填除得盡的位數；其他運算填 0。除法的 a 是被除數、b 是除數；減法 a 要大於 b。各題的數字不可重複。',
   group:'passage 是一段文章、史料或以文字呈現的資料，由所有小題共用；sub 是小題。小題必須根據 passage 才能作答，小題之間不可互相洩漏答案。選擇題 4 個選項、不要加英文字母，answer 寫英文字母；是非題 answer 用「○」或「✕」；填充題空格用「________」；簡答題附 rubric。',
 };
 const LISTEN_STYLE={response:'全部出「基本問答」：script 只有一句問話或一句陳述，stem 填空字串，選項是可能的回應，選出最適合的一個。',talk:'全部出「對話與短文」：script 是兩人對話 2 到 6 句，或一人的短文、廣播、留言；stem 是英文提問，會在最後念出。',mix:'一半出「基本問答」（script 只有一句話，stem 填空字串，選項是最適合的回應），一半出「對話與短文」（script 是兩人對話 2 到 6 句或一人短文，stem 是最後念出的英文提問）。'};

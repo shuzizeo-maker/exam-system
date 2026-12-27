@@ -11,7 +11,7 @@ const Q={
   {...base,stem:'數線上的點「甲」代表哪一個數？',options:['$\\frac{3}{4}$','$\\frac{3}{5}$','$1\\frac{1}{4}$','$\\frac{1}{3}$'],answer:'A',figure:{kind:'numberline',min:0,max:2,step:.25,marks:[{x:.75,label:'甲'}]}}],
  short:[{...base,explanation:'$6\\times 4\\div 2=12$',stem:'求直角三角形 ABC 的面積是多少平方公分？',answer:'12 平方公分',calc:'6*4/2',rubric:[{points:5,desc:'列式與答案正確'}],figure:{kind:'geometry',points:[{name:'A',x:0,y:4},{name:'B',x:0,y:0},{name:'C',x:6,y:0}],segments:['AB','BC','CA'],lengths:[{segment:'AB',text:'4 公分'},{segment:'BC',text:'6 公分'}],angles:[{name:'ABC',text:'90°'}]}},
   {...base,stem:'圖中 ∠B 是幾度？',answer:'60 度',figure:{kind:'geometry',points:[{name:'A',x:0,y:4},{name:'B',x:0,y:0},{name:'C',x:6,y:0}],segments:['AB','BC','CA'],angles:[{name:'ABC',text:'60°'}]}}],
- vertical:[{a:936,b:4,op:'÷'},{a:47,b:36,op:'×'},{a:503,b:278,op:'−'},{a:815,b:23,op:'÷'}]};
+ vertical:[{a:936,b:4,op:'÷'},{a:47,b:36,op:'×'},{a:3.6,b:2.4,op:'×',places:0},{a:7.5,b:0.25,op:'÷',places:0}]};
 await ctx.route('**/generativelanguage.googleapis.com/**',async r=>{const q=r.request(),h={'access-control-allow-origin':'*','access-control-allow-headers':'*'};if(q.method()==='OPTIONS')return r.fulfill({status:204,headers:h});if(q.method()==='GET')return r.fulfill({headers:h,json:{models:[{name:'models/gemini-flash-latest',supportedGenerationMethods:['generateContent']}]}});
  const s=q.postDataJSON().generationConfig.responseSchema.properties,t=q.postDataJSON().contents[0].parts.map(x=>x.text||'').join('\n'),ids=[...new Set([...t.matchAll(/〈(Q\d+)〉/g)].map(m=>m[1]))];
  const key=id=>{const k=t.split(`〈${id}〉`)[1].split('〈Q')[0];return[...Q.single,...Q.short].find(x=>k.includes(x.stem.slice(0,8)))?.answer||'A'};

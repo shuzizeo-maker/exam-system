@@ -11,8 +11,7 @@ test('千題直式除法的商、餘數與每一步都正確',()=>{for(let i=0;i
 test('填空直式只有一組解',()=>{for(const[a,b,o]of[[358,467,'+'],[503,278,'−'],[47,36,'×'],[936,4,'÷'],[815,23,'÷'],[6,7,'+']]){const h=digitsHide(a,b,o);assert.ok(h.length>=1,`${a}${o}${b}`);assert.equal(solutions(a,b,o,h).length,1)}});
 test('多解的挖空會被認出',()=>assert.ok(solutions(12,13,'+',[[0,2],[1,2]]).length>1));
 test('直式答案',()=>{assert.equal(verticalAnswer({a:815,b:23,op:'÷',style:'work'}),'35 餘 10');assert.equal(verticalAnswer({a:358,b:467,op:'+',style:'work'}),'825')});
-test('不合理的數字不採用',()=>{assert.ok(!validVertical({a:3,b:5,op:'−'}));assert.ok(!validVertical({a:3,b:0,op:'÷'}));assert.ok(!validVertical({a:3.5,b:2,op:'+'}));assert.ok(validVertical({a:35,b:2,op:'+'}))});
-test('直式題只在國小數學出現',()=>{assert.ok(typesFor({stage:'國小',subject:'數學'}).includes('vertical'));assert.ok(!typesFor({stage:'國中',subject:'數學'}).includes('vertical'))});
+test('不合理的數字不採用',()=>{assert.ok(!validVertical({a:3,b:5,op:'−'}));assert.ok(!validVertical({a:3,b:0,op:'÷'}));assert.ok(validVertical({a:3.5,b:2,op:'+'}));assert.ok(validVertical({a:35,b:2,op:'+'}))});
 const cfg={stage:'國小',grade:'四年級',subject:'數學',publisher:'',purpose:'段考',unit:'除法',material:'',files:[],difficulty:'適中',extra:'',rows:[{type:'vertical',count:2,points:5,style:'digits'}]};
 test('直式題答案由程式產生，審題不需要 AI，重複的捨去',async()=>{let n=0;const qs=await generatePaper({config:cfg,ai:async()=>({questions:[[{a:936,b:4,op:'÷'},{a:936,b:4,op:'÷'}],[{a:815,b:23,op:'÷'}]][n++]})});assert.equal(qs.length,2);assert.ok(qs[0].answer);
  const r=await reviewQuestions({questions:qs,config:cfg,ai:async()=>{throw Error('不應呼叫')}});assert.ok(r.every(q=>q.review.verdict==='pass'));

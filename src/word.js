@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import {typeName,LETTERS,paperPoints,answerText} from './model.js';
 import {splitMath,toOmml,plainMath} from './math.js';
 import {drawFigure,isDrawn} from './figure.js';import {scriptText} from './listen.js';
-import {verticalCells} from './vertical.js';
+import {verticalCells,verticalLabel} from './vertical.js';
 import {tokens,plain,isYoung} from './zhuyin.js';
 const FONT={ascii:'Times New Roman',hAnsi:'Times New Roman',eastAsia:'標楷體',cs:'Times New Roman'};
 export const ZY_FONT='Bpmf Zihi Kai Std';
@@ -34,10 +34,10 @@ function options(q){
 const NONE={style:D.BorderStyle.NONE,size:0,color:'auto'},THIN={style:D.BorderStyle.SINGLE,size:8,color:'000000'};
 const NOB={top:NONE,bottom:NONE,left:NONE,right:NONE,insideHorizontal:NONE,insideVertical:NONE};
 function verticalTable(f,solved){const rows=verticalCells(f,solved),W=380;return new D.Table({width:{size:W*rows[0].length,type:D.WidthType.DXA},columnWidths:rows[0].map(()=>W),layout:D.TableLayoutType.FIXED,borders:NOB,indent:{size:300,type:D.WidthType.DXA},
-  rows:rows.map(r=>new D.TableRow({cantSplit:true,height:{value:410,rule:D.HeightRule.EXACT},children:r.map(c=>new D.TableCell({width:{size:W,type:D.WidthType.DXA},margins:{left:0,right:0,top:0,bottom:0},verticalAlign:D.VerticalAlign.CENTER,borders:{top:c.line?THIN:NONE,bottom:NONE,left:NONE,right:NONE},children:[P(run(c.t,{size:28,...(solved&&c.answer&&{color:'C00000',bold:true})}),{alignment:D.AlignmentType.CENTER,spacing:{after:0,line:240}})]}))}))})}
+  rows:rows.map(r=>new D.TableRow({cantSplit:true,height:{value:410,rule:D.HeightRule.EXACT},children:r.map(c=>new D.TableCell({width:{size:W,type:D.WidthType.DXA},margins:{left:0,right:0,top:0,bottom:0},verticalAlign:D.VerticalAlign.CENTER,borders:{top:c.line?THIN:NONE,bottom:NONE,left:NONE,right:NONE},children:[P([run(c.t,{size:28,...(solved&&c.answer&&{color:'C00000',bold:true})}),...(c.dot?[run('.',{size:28,bold:true,...(c.strike&&{strike:true,color:'888888'})})]:[])],{alignment:D.AlignmentType.CENTER,spacing:{after:0,line:240}})]}))}))})}
 function verticals(qs,from,{teacher,showPoints}){// 並排以節省版面
   const wide=Math.max(...qs.map(q=>q.figure?verticalCells(q.figure,true)[0].length:0)),per=wide>7?2:3,W=Math.floor(9700/per),rows=[];
-  for(let i=0;i<qs.length;i+=per)rows.push(new D.TableRow({cantSplit:true,children:Array.from({length:per},(_,j)=>{const q=qs[i+j];return new D.TableCell({width:{size:W,type:D.WidthType.DXA},borders:NOB,margins:{bottom:260},children:q?.figure?[P(run(`${from+i+j}. ${q.figure.style==='digits'?'':`${q.figure.a} ${q.figure.op} ${q.figure.b}`}${showPoints?`（${q.points} 分）`:''}`)),verticalTable(q.figure,teacher),P(teacher?run(`答案：${q.answer}`,{size:20,color:'C00000'}):[])]:[P([])]})})}));
+  for(let i=0;i<qs.length;i+=per)rows.push(new D.TableRow({cantSplit:true,children:Array.from({length:per},(_,j)=>{const q=qs[i+j];return new D.TableCell({width:{size:W,type:D.WidthType.DXA},borders:NOB,margins:{bottom:260},children:q?.figure?[P(run(`${from+i+j}. ${q.figure.style==='digits'?'':verticalLabel(q.figure)}${showPoints?`（${q.points} 分）`:''}`)),verticalTable(q.figure,teacher),P(teacher?run(`答案：${q.answer}`,{size:20,color:'C00000'}):[])]:[P([])]})})}));
   return[new D.Table({width:{size:W*per,type:D.WidthType.DXA},columnWidths:Array(per).fill(W),layout:D.TableLayoutType.FIXED,borders:NOB,rows})]}
 let pictures=new Map;
 function figure(f){

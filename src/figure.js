@@ -1,12 +1,12 @@
 import {compile,valueOf} from './calc.js';import {plainMath} from './math.js';
-import {validVertical,normalizeOp,digitsHide} from './vertical.js';
+import {fixPlaces,verticalLabel,validVertical,normalizeOp,digitsHide} from './vertical.js';
 export const KIND_NAMES={geometry:'幾何圖',numberline:'數線',function:'函數圖',bar:'長條圖',line:'折線圖',pie:'圓形圖',table:'表格',image:'上傳圖片',vertical:'直式'};
 const num=v=>v===''||v==null?NaN:+v,ok=(...v)=>v.every(Number.isFinite),txt=(v,n=60)=>String(v??'').replace(/[\u0000-\u001f\ufffe\uffff]/g,' ').trim().slice(0,n);
 const pts=a=>(a||[]).slice(0,40).map(p=>({name:txt(p.name,4),label:txt(p.label,20),x:num(p.x),y:num(p.y)})).filter(p=>Number.isFinite(p.x));
 export function normalizeFigure(f){
   if(!f||typeof f!=='object')return null;const k=f.kind;
-  if(k==='vertical'){const v={kind:k,a:+f.a,b:+f.b,op:normalizeOp(f.op),style:f.style==='digits'?'digits':'work'};if(!validVertical(v))return null;
-    v.hide=v.style==='digits'?digitsHide(v.a,v.b,v.op):[];return v}
+  if(k==='vertical'){const v={kind:k,a:+f.a,b:+f.b,op:normalizeOp(f.op),style:f.style==='digits'?'digits':'work'};v.places=fixPlaces({...v,places:f.places===''||f.places==null?undefined:+f.places});if(!validVertical(v))return null;
+    v.hide=v.style==='digits'?digitsHide(v.a,v.b,v.op,v.places):[];return v}
   if(k==='image')return/^data:image\/(png|jpeg);base64,/.test(f.dataUrl||'')&&ok(+f.width,+f.height)?{kind:k,dataUrl:f.dataUrl,width:+f.width,height:+f.height}:null;
   if(k==='table'){const headers=(f.headers||[]).map(x=>txt(x)),rows=(f.rows||[]).slice(0,30).map(r=>(Array.isArray(r)?r:r.cells||[]).map(x=>txt(x)));return headers.length&&rows.length?{kind:k,title:txt(f.title),headers,rows:rows.map(r=>headers.map((_,i)=>r[i]??''))}:null}
   if(['bar','line','pie'].includes(k)){const categories=(f.categories||[]).map(x=>txt(x,16)),values=(f.values||[]).map(num);
@@ -38,7 +38,7 @@ export function figureProblems(f){
 }
 export function figureText(f){
   if(!f)return'';if(f.kind==='image')return'附圖：見附上的圖片';
-  if(f.kind==='vertical')return`直式：${f.a} ${f.op} ${f.b}`;
+  if(f.kind==='vertical')return`直式：${verticalLabel(f)}`;
   if(f.kind==='table')return`附表${f.title?`「${f.title}」`:''}：\n${[f.headers,...f.rows].map(r=>r.join('｜')).join('\n')}`;
   if(f.categories)return`附${KIND_NAMES[f.kind]}${f.title?`「${f.title}」`:''}（${f.yLabel||'數值'}${f.showValues?'，圖上有標數值':'，圖上沒有標數值'}）：${f.categories.map((c,i)=>`${c} ${f.values[i]}`).join('、')}`;
   const{kind,...d}=f;return`附${KIND_NAMES[kind]}，資料：${JSON.stringify(d)}`;

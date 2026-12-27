@@ -1,3 +1,4 @@
+import {createDb} from './db.js';
 // 英語聽力：聽力稿、聲音處理（24 kHz 單聲道 16 位元）與完整音檔
 export const RATE=24000;
 const ROLE={m:'M',man:'M',boy:'M',w:'W',woman:'W',girl:'W'};
@@ -33,9 +34,6 @@ export function suspicious(q,p){const l=spokenLines(q),words=l.map(x=>x.text).jo
 export const clock=s=>`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,'0')}`;
 
 // 做好的音檔存在瀏覽器資料庫，重新整理後不必重做
-export function createClips(){const mem=new Map;let db;
-  const open=()=>db??=new Promise((ok,no)=>{const r=indexedDB.open('exam-audio',1);r.onupgradeneeded=()=>r.result.createObjectStore('clips');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}).catch(()=>null);
-  const tx=async(mode,fn)=>{const d=await open();if(!d)return;return new Promise(ok=>{try{const t=d.transaction('clips',mode),r=fn(t.objectStore('clips'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>ok()}catch{ok()}})};
-  return{has:k=>mem.has(k),get:k=>mem.get(k),async save(k,c){mem.set(k,c);await tx('readwrite',s=>s.put(c,k))},async drop(k){mem.delete(k);await tx('readwrite',s=>s.delete(k))},
-    async load(keys){let n=0;for(const k of keys)if(!mem.has(k)){const c=await tx('readonly',s=>s.get(k));if(c?.pcm){mem.set(k,c);n++}}return n},
-    async clear(){mem.clear();await tx('readwrite',s=>s.clear())}}}
+export function createClips(){const mem=new Map,db=createDb('exam-audio','clips');
+  return{has:k=>mem.has(k),get:k=>mem.get(k),async save(k,c){mem.set(k,c);await db.put(k,c)},async drop(k){mem.delete(k);await db.del(k)},
+    async load(keys){let n=0;for(const k of keys)if(!mem.has(k)){const c=await db.get(k);if(c?.pcm){mem.set(k,c);n++}}return n}}}

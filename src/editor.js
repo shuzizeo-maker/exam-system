@@ -61,7 +61,7 @@ export function richInput(label,value,onchange){
 
 export function figureView(f,solved){
   if(!f)return null;
-  if(f.kind==='vertical')return el('table',{class:'vt','aria-label':`${f.a} ${f.op} ${f.b} 的直式`},verticalCells(f,solved).map(r=>el('tr',{},r.map(c=>el('td',{class:[c.line&&'ln',solved&&c.answer&&'an'].filter(Boolean).join(' ')||null},c.t)))));
+  if(f.kind==='vertical')return el('table',{class:'vt','aria-label':`${f.a} ${f.op} ${f.b} 的直式`},verticalCells(f,solved).map(r=>el('tr',{},r.map(c=>el('td',{class:[c.line&&'ln',solved&&c.answer&&'an'].filter(Boolean).join(' ')||null},c.t,c.dot&&el('i',{class:'dp'+(c.strike?' x':'')},'.'))))));
   if(f.kind==='table')return el('div',{class:'fig'},el('table',{class:'dt'},f.title&&el('caption',{},f.title),el('tr',{},f.headers.map(x=>el('th',{},rich(x)))),f.rows.map(r=>el('tr',{},r.map(x=>el('td',{},rich(x)))))));
   if(f.kind==='image')return el('div',{class:'fig'},el('img',{src:f.dataUrl,alt:'題目附圖',width:Math.min(f.width,480)}));
   const w=el('div',{class:'fig',role:'img','aria-label':f.title||KIND_NAMES[f.kind]});w.innerHTML=drawFigure(f).svg;return w;
@@ -85,7 +85,7 @@ const FIELDS={bar:data,line:data,pie:data,
   function:[L('expressions','函數','每行一個，例如 x^2-2x+1',f=>f.expressions.join('\n'),rowsOf),number('xmin','x 最小'),number('xmax','x 最大'),number('ymin','y 最小'),number('ymax','y 最大'),xy],
   geometry:[L('points','各點座標','每行：名稱 x y',f=>f.points.map(p=>`${p.name} ${p.x} ${p.y}`).join('\n'),s=>rowsOf(s).map(r=>{const[name,x,y]=cut(r);return{name,x,y}})),L('segments','線段','例如 AB BC CA',f=>f.segments.join(' '),cut),L('dashed','虛線','例如 AD',f=>f.dashed.join(' '),cut),
     L('lengths','長度標示','每行：AB 5 公分',f=>f.lengths.map(l=>`${l.segment} ${l.text}`).join('\n'),s=>rowsOf(s).map(r=>{const m=r.match(/^(\S+)\s+(.+)$/);return{segment:m?.[1],text:m?.[2]}})),L('angles','角度標示','每行：ABC 60°',f=>f.angles.map(a=>`${a.name} ${a.text}`).join('\n'),s=>rowsOf(s).map(r=>{const[name,...t]=r.split(/\s+/);return{name,text:t.join(' ')}})),L('circles','圓','每行：圓心 半徑',f=>f.circles.map(c=>`${c.center} ${c.radius}`).join('\n'),s=>rowsOf(s).map(r=>{const[center,radius]=cut(r);return{center,radius}}))],
-  vertical:[number('a','第一個數'),{k:'op',label:'運算',options:OPS},number('b','第二個數'),{k:'style',label:'形式',options:[['work','直式計算'],['digits','□ 填空']]}]};
+  vertical:[number('a','第一個數'),{k:'op',label:'運算',options:OPS},number('b','第二個數'),number('places','商的小數位數（除法用，0–3）'),{k:'style',label:'形式',options:[['work','直式計算'],['digits','□ 填空']]}]};
 const START={bar:{categories:['甲','乙','丙'],values:[10,20,15],yLabel:'人'},table:{headers:['項目','數量'],rows:[['甲','10'],['乙','20']]},numberline:{min:0,max:5,step:1,marks:[]},function:{expressions:['x'],xmin:-5,xmax:5,ymin:-5,ymax:5,marks:[]},geometry:{points:[{name:'A',x:0,y:3},{name:'B',x:0,y:0},{name:'C',x:4,y:0}],segments:['AB','BC','CA'],lengths:[],angles:[{name:'ABC',text:'90°'}]}};
 START.line=START.pie=START.bar;
 export function figureEditor(initial,onchange,fixed){
