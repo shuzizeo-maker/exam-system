@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {totalPoints,normalizeQuestion,structureProblems,sameAnswer,flatten,shortage,gradesFor} from '../src/model.js';
+const single=o=>normalizeQuestion({type:'single',stem:'題幹',options:['甲','乙','丙','丁'],answer:'B',...o});
+test('總分包含題組的小題',()=>assert.equal(totalPoints([{type:'single',count:10,points:4},{type:'group',count:2,subCount:3,points:5}]),70));
+test('年級隨教育階段改變',()=>{assert.equal(gradesFor('國小').length,6);assert.equal(gradesFor('國中')[0],'七年級')});
+test('選項前的代號會去除，不會重複顯示',()=>assert.deepEqual(single({options:['(A) 甲','B. 乙','Ｃ、丙','丁']}).options,['甲','乙','丙','丁']));
+test('英文選項的開頭字母不會被誤刪',()=>assert.deepEqual(single({options:['A dog','Because','Cat','D']}).options,['A dog','Because','Cat','D']));
+test('答案寫成全形或選項內容都能辨識',()=>{assert.equal(single({answer:'（Ｂ）'}).answer,'B');assert.equal(single({answer:'丙'}).answer,'C')});
+test('是非題答案統一',()=>{for(const a of['對','O','○','正確'])assert.equal(normalizeQuestion({type:'tf',stem:'x',answer:a}).answer,'○');for(const a of['錯','X','×','不正確'])assert.equal(normalizeQuestion({type:'tf',stem:'x',answer:a}).answer,'✕')});
+test('控制字元會移除，避免 Word 無法開啟',()=>assert.equal(single({stem:'a\u0000\u0008b'}).stem,'ab'));
+test('格式檢查',()=>{assert.deepEqual(structureProblems(single()),[]);
+ assert.ok(structureProblems(single({answer:'F'})).length);assert.ok(structureProblems(single({options:['甲','甲','丙','丁']})).length);
+ assert.ok(structureProblems(single({answer:'A,B'})).length);assert.ok(structureProblems(normalizeQuestion({type:'group',stem:'',passage:'文',sub:[]})).length)});
+test('複選答案與順序無關',()=>assert.equal(sameAnswer(normalizeQuestion({type:'multi',stem:'x',options:['1','2','3'],answer:'C、A'}),'A,C'),true));
+test('單選若 AI 認為有兩個正解，視為不一致',()=>assert.equal(sameAnswer(single(),'A,B'),false));
+test('填充忽略空白與標點',()=>assert.equal(sameAnswer(normalizeQuestion({type:'fill',stem:'____',answer:'臺灣；1895 年'}),'臺灣;1895年'),true));
+test('題組攤平成小題並保留文章',()=>{const g=normalizeQuestion({type:'group',passage:'文章',sub:[{type:'single',stem:'a',options:['1','2'],answer:'A'},{type:'short',stem:'b',answer:'c'}]});const f=flatten([g,single()]);assert.equal(f.length,3);assert.equal(f[0].passage,'文章');assert.equal(new Set(f.map(x=>x.q.id)).size,3)});
+test('計算缺少的題數',()=>assert.deepEqual(shortage([{type:'single',count:3,points:1},{type:'tf',count:1,points:1}],[single()]).map(r=>[r.type,r.count]),[['single',2],['tf',1]]));

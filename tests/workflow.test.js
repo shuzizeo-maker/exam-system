@@ -1,0 +1,27 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {generatePaper,reviewQuestions,splitPaper,regenerateOne,judge} from '../src/workflow.js';
+import {normalizeQuestion} from '../src/model.js';
+const cfg={stage:'國中',grade:'七年級',subject:'社會',publisher:'',purpose:'段考',unit:'臺灣史',material:'荷蘭人於 1624 年到大員。',files:[],difficulty:'適中',extra:'',rows:[{type:'single',count:2,points:5}]};
+const Q=(i=1,o={})=>({type:'single',stem:'題'+i,options:['甲','乙','丙','丁'],answer:'A',explanation:'因',focus:'點',bloom:'理解',difficulty:'中',...o});
+const mk=(i,o)=>normalizeQuestion(Q(i,o));
+const clean={answerCorrect:'yes',multipleCorrect:false,outOfScope:false,sameMeaning:true,issues:[],suggestion:''};
+// 假 AI：依 task 回應
+const reviewer=(blind,rev={})=>async({task,items})=>task==='solve'?{answers:items.map(i=>({id:i.id,answer:blind}))}:{reviews:items.map(i=>({id:i.id,...clean,...rev}))};
+test('配分由程式給，多出的題目捨去',async()=>{const r=await generatePaper({config:cfg,ai:async()=>({questions:[Q(1,{points:99}),Q(2),Q(3)]})});assert.equal(r.length,2);assert.ok(r.every(q=>q.points===5))});
+test('題數不足時再要一次，並告知已有題目',async()=>{const seen=[];const r=await generatePaper({config:cfg,ai:async c=>{seen.push(c.parts.map(p=>p.text||'').join());return{questions:[Q(seen.length)]}}});assert.equal(r.length,2);assert.match(seen[1],/題1/)});
+test('中途失敗時已完成的題目仍保留，並可補齊',async()=>{let got=[];const c={...cfg,rows:[{type:'single',count:1,points:5},{type:'tf',count:1,points:5}]};
+ await assert.rejects(generatePaper({config:c,onQuestions:q=>got=q,ai:async({qtype})=>{if(qtype==='tf')throw Error('斷線');return{questions:[Q()]}}}));assert.equal(got.length,1);
+ const r=await generatePaper({config:c,existing:got,ai:async({qtype})=>{assert.equal(qtype,'tf');return{questions:[{stem:'是',answer:'對'}]}}});assert.equal(r.length,2);assert.equal(r[0].id,got[0].id)});
+test('盲解時不會把答案、詳解給 AI',async()=>{let t='';await reviewQuestions({questions:[mk(1,{answer:'A',explanation:'祕密詳解',focus:'祕密重點'})],config:cfg,ai:async c=>{if(c.task==='solve')t=JSON.stringify(c);return reviewer('A')(c)}});assert.ok(t.includes('題1'));assert.ok(!t.includes('祕密'));assert.ok(!/"answer":"A"/.test(t))});
+test('一致且無問題才通過',async()=>{const[q]=await reviewQuestions({questions:[mk()],config:cfg,ai:reviewer('A')});assert.equal(q.review.verdict,'pass')});
+test('兩次作答不一致不會通過',async()=>{const[q]=await reviewQuestions({questions:[mk()],config:cfg,ai:reviewer('B')});assert.equal(q.review.verdict,'revise')});
+test('答案錯、雙正解、超出教材都要重出',()=>{for(const o of[{answerCorrect:'no'},{multipleCorrect:true},{outOfScope:true}])assert.equal(judge(mk(),'A',{...clean,...o},{hasMaterial:true}).verdict,'redo')});
+test('沒有教材時不判斷超出範圍，但會註明',()=>{const r=judge(mk(),'A',{...clean,outOfScope:true},{hasMaterial:false});assert.equal(r.verdict,'pass');assert.ok(r.notes.some(n=>n.includes('教材')))});
+test('有問題或不確定時建議修改',()=>{assert.equal(judge(mk(),'A',{...clean,issues:[{category:'題意',message:'不清'}]},{hasMaterial:true}).verdict,'revise');assert.equal(judge(mk(),'A',{...clean,answerCorrect:'unsure'},{hasMaterial:true}).verdict,'revise')});
+test('AI 漏審或漏答時不可通過',async()=>{const[a]=await reviewQuestions({questions:[mk()],config:cfg,ai:async({task})=>task==='solve'?{answers:[]}:{reviews:[]}});assert.equal(a.review.verdict,'incomplete');assert.equal(judge(mk(),'',clean,{hasMaterial:true}).verdict,'incomplete')});
+test('沒有附答案時不可通過，並列出 AI 的答案',async()=>{const[q]=await reviewQuestions({questions:[mk(1,{answer:''})],config:cfg,ai:reviewer('C')});assert.equal(q.review.verdict,'revise');assert.equal(q.answer,'');assert.ok(q.review.reasons.join().includes('C'))});
+test('簡答以語意判斷是否一致',()=>{const s=normalizeQuestion({type:'short',stem:'為何',answer:'為了貿易'});assert.equal(judge(s,'因為要做生意',clean,{hasMaterial:true}).verdict,'pass');assert.equal(judge(s,'因為戰爭',{...clean,sameMeaning:false},{hasMaterial:true}).verdict,'revise')});
+test('題組每個小題都有審題結果',async()=>{const g=normalizeQuestion({type:'group',passage:'文',sub:[Q(1),Q(2)]});const[r]=await reviewQuestions({questions:[g],config:cfg,ai:reviewer('A')});assert.ok(r.sub.every(s=>s.review.verdict==='pass'))});
+test('重出保留配分並附上被退原因',async()=>{let t;const old=mk(1);old.points=7;old.review={verdict:'redo',reasons:['有兩個正解']};const n=await regenerateOne({question:old,questions:[old],config:cfg,ai:async c=>{t=c.parts.map(p=>p.text).join();return{questions:[Q(9)]}}});assert.equal(n.points,7);assert.equal(n.stem,'題9');assert.match(t,/有兩個正解/);assert.equal(n.review,null)});
+test('重出題組時小題數與原題相同',async()=>{const g=normalizeQuestion({type:'group',passage:'文',sub:[Q(1,{points:3}),Q(2,{points:3})]});const n=await regenerateOne({question:g,questions:[g],config:cfg,ai:async()=>({questions:[{passage:'新',sub:[Q(3),Q(4),Q(5)]}]})});assert.deepEqual(n.sub.map(s=>s.points),[3,3])});
+test('拆題保留原配分，讀不到題目時說明',async()=>{const r=await splitPaper({source:{text:'1. 題',files:[]},config:cfg,ai:async()=>({questions:[Q(1,{points:3,answer:''})]})});assert.equal(r[0].points,3);await assert.rejects(splitPaper({source:{text:'x',files:[]},config:cfg,ai:async()=>({questions:[]})}),/找不到/)});
