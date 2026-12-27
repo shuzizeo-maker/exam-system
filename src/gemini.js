@@ -13,19 +13,30 @@ async function request(url,options,{fetch:f,wait=sleep}){
     if(r.status===429)throw Error('已達到用量或額度上限。請稍候再試，或到 Google AI Studio 查看額度。');
     if(r.status===413)throw Error('教材檔案太大，請減少頁數或改貼文字。');
     if(r.status>=500)throw Error('Gemini 目前忙碌，請過幾分鐘再試。');
+    if(r.status===400&&/schema|states|constraint/i.test(err.message||''))throw Object.assign(Error('這個模型不支援所需的格式，請改選其他模型。'),{schema:true});
     throw Error(`Gemini 無法處理這次要求：${err.message||r.status}`);
   }
 }
+// AI 有時少寫 LaTeX 的反斜線（\frac 在 JSON 會變成換頁符號），解析前先補上
+const TEX=/^(frac|text|times|theta|tan|tau|triangle|to|top|right|rightarrow|rho|rm|neq|ne|neg|nu|not|beta|bar|begin|big|bigl|bigr|because|binom|boxed|bullet|forall|flat|nabla|therefore|tfrac|tilde|textbf|rangle|rceil|rfloor)$/;
+export function parseReply(t){
+  t=t.trim().replace(/^```(?:json)?\s*|\s*```$/g,'').replace(/\\(\\|["/]|u[0-9a-fA-F]{4}|[a-zA-Z]+|[\s\S])/g,(m,g)=>{
+    if(g==='\\'||g==='"'||g==='/'||/^u[0-9a-fA-F]{4}$/.test(g))return m;
+    return/^[bfnrt]/.test(g)&&!TEX.test(g)?m:'\\'+m});
+  return JSON.parse(t);
+}
 export function createAI({key,model,fetch:f=(...a)=>globalThis.fetch(...a),wait,signal}){
-  return async({parts,schema})=>{
+  const call=async({parts,schema})=>{
     const body={contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',...(schema&&{responseSchema:schema})}};
     const d=await request(`${BASE}models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal,headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)},{fetch:f,wait});
     const c=d.candidates?.[0];
     if(d.promptFeedback?.blockReason||['SAFETY','PROHIBITED_CONTENT','BLOCKLIST'].includes(c?.finishReason))throw Error('內容被 Gemini 的安全機制擋下，請調整教材或要求後再試。');
     if(c?.finishReason==='MAX_TOKENS')throw Error('AI 的回覆太長而中斷，請減少題數或教材長度。');
-    const t=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim().replace(/^```(?:json)?\s*|\s*```$/g,'');
-    try{return JSON.parse(t)}catch{throw Error('AI 回覆的格式不正確，請再試一次。')}
+    const t=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
+    try{return parseReply(t)}catch{throw Error('AI 回覆的格式不正確，請再試一次。')}
   };
+  // 少數模型不接受較複雜的回傳格式，改以文字說明格式再試一次
+  return async o=>{try{return await call(o)}catch(e){if(!o.schema||!e.schema)throw e;return call({parts:[...o.parts,{text:'只回傳符合以下格式的 JSON，不要其他文字：\n'+JSON.stringify(o.schema)}]})}};
 }
 export async function listModels(key,f=(...a)=>globalThis.fetch(...a)){
   const d=await request(`${BASE}models?pageSize=1000`,{headers:{'x-goog-api-key':key}},{fetch:f});

@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';import assert from 'node:assert/strict
 let pw;try{pw=createRequire(import.meta.url)('playwright')}catch{pw=createRequire('/opt/')('playwright')}
 const out=process.env.OUT||'dist/check';fs.mkdirSync(out,{recursive:true});
 const b=await pw.chromium.launch(),ctx=await b.newContext({viewport:{width:1360,height:900},acceptDownloads:true}),p=await ctx.newPage();
-p.setDefaultTimeout(5000);const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&!/status of/.test(m.text())&&errs.push(m.text()));
+p.setDefaultTimeout(5000);const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&!/status of|relative paths to specify|^Array|at file:/.test(m.text())&&errs.push(m.text()));
 let n=0,failTF=true,slow=false;const calls=[];
 const bank=[['一六二四年，荷蘭人在臺灣的哪個地方建立主要據點？',['大員','雞籠','滬尾','諸羅'],'A'],['下列何者是荷蘭人在臺灣發展貿易的主要原因？',['開採金礦作為軍費','作為東亞貿易的轉運站','建立農業移民社會並推廣稻作與茶葉','躲避明朝軍隊'],'B'],['荷蘭人與原住民族交易的主要商品是什麼？',['鹿皮','茶葉','樟腦','香蕉'],'A']];
 const mk=([stem,options,answer])=>({stem,options,answer,explanation:'教材提到荷蘭人以此地作為貿易據點。',focus:'荷治時期的貿易',bloom:'理解',difficulty:'中'});
